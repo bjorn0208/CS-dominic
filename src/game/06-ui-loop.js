@@ -34,15 +34,17 @@ function setTeamUI() {
   if (t) { t.style.borderColor = playerTeam==='terror' ? '#7CFC00' : '#555'; t.style.background = playerTeam==='terror' ? '#3b241f' : '#222'; }
 }
 function setMapUI() {
-  const a = $('bMapAssault'), t = $('bMapTalca');
+  const a = $('bMapAssault'), t = $('bMapTalca'), c = $('bMapCity2');
   const id = (typeof getCurrentMapId === 'function') ? getCurrentMapId() : 'cs_assault23';
   if (a) { a.style.borderColor = id==='cs_assault23' ? '#7CFC00' : '#555'; a.style.background = id==='cs_assault23' ? '#1f3b24' : '#222'; }
   if (t) { t.style.borderColor = id==='de_talca' ? '#7CFC00' : '#555'; t.style.background = id==='de_talca' ? '#1f3b24' : '#222'; }
+  if (c) { c.style.borderColor = id==='de_city_battle2' ? '#7CFC00' : '#555'; c.style.background = id==='de_city_battle2' ? '#1f3b24' : '#222'; }
 }
 $('bTeamPolice').addEventListener('click', () => { playerTeam='police'; setTeamUI(); });
 $('bTeamTerror').addEventListener('click', () => { playerTeam='terror'; setTeamUI(); });
 $('bMapAssault').addEventListener('click', () => { if (playing) return; if (typeof setCurrentMap==='function') setCurrentMap('cs_assault23'); setMapUI(); });
 $('bMapTalca').addEventListener('click', () => { if (playing) return; if (typeof setCurrentMap==='function') setCurrentMap('de_talca'); setMapUI(); });
+$('bMapCity2').addEventListener('click', () => { if (playing) return; if (typeof setCurrentMap==='function') setCurrentMap('de_city_battle2'); setMapUI(); });
 setTeamUI();
 setMapUI();
 $('bSolo').addEventListener('click', () => { setLobbyStatus(''); startSolo(); });

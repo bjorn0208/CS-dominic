@@ -20,6 +20,7 @@ const parts = {
   USP: read('src/assets/usp_model.js'),
   AK: read('src/assets/ak_model.js'),
   TALCA: read('src/assets/talca.js'),
+  CITYB2: read('src/assets/citybattle2.js'),
   GAME: gameFiles.map(f => `\n/* ---- ${f} ---- */\n` + read(`src/game/${f}`)).join('\n')
 };
 

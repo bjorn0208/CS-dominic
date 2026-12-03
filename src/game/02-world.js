@@ -55,6 +55,18 @@ const MAP_DEFS = {
     get navE() { return (window.TALCA_NAV_E ? decodeU16(window.TALCA_NAV_E) : new Uint16Array(0)); },
     get voice() { return {}; },
     dust: { x:[-30,30], y:[1.5,18], z:[-30,30] }
+  },
+  de_city_battle2: {
+    id: 'de_city_battle2',
+    name: 'de_city_battle2',
+    get chunks() { return (window.CITYB2_DATA && window.CITYB2_DATA.chunks) || []; },
+    get police() { return (window.CITYB2_DATA && window.CITYB2_DATA.police) || [[0,0.5,0]]; },
+    get terror() { return (window.CITYB2_DATA && window.CITYB2_DATA.terror) || [[0,0.5,0]]; },
+    get start() { return (window.CITYB2_DATA && window.CITYB2_DATA.start) || [0,0.5,0]; },
+    get navN() { return new Float32Array(0); },
+    get navE() { return new Uint16Array(0); },
+    get voice() { return {}; },
+    dust: { x:[-40,40], y:[1.5,20], z:[-40,40] }
   }
 };
 
@@ -202,7 +214,7 @@ function setCurrentMap(id) {
   const gys = groundAt(MAP_PLAYER_START[0], MAP_PLAYER_START[2], 60);
   if (gys !== null && isFinite(gys)) MAP_PLAYER_START[1] = gys;
   let navN = def.navN, navE = def.navE;
-  if (id === 'de_talca') {
+  if (id === 'de_talca' || id === 'de_city_battle2') {
     const gen = generateRuntimeNav(4.0);
     if (gen.nodes.length >= 12) { navN = gen.nodes; navE = gen.edges; }
   }
