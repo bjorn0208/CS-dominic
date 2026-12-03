@@ -144,6 +144,50 @@ function rebuildNav(nodes, edges) {
   }
 }
 
+function generateRuntimeNav(step) {
+  step = step || 4.0;
+  const box = new THREE.Box3().setFromObject(mapMesh);
+  if (box.isEmpty()) return { nodes: new Float32Array(0), edges: new Uint16Array(0) };
+  const minX = box.min.x + 1, maxX = box.max.x - 1;
+  const minZ = box.min.z + 1, maxZ = box.max.z - 1;
+  const maxY = box.max.y + 5;
+  const nodes = [];
+  const idx = [];
+  const nxCount = Math.floor((maxX - minX) / step) + 1;
+  const nzCount = Math.floor((maxZ - minZ) / step) + 1;
+  for (let ix = 0; ix < nxCount; ix++) {
+    idx[ix] = [];
+    for (let iz = 0; iz < nzCount; iz++) {
+      const x = minX + ix * step, z = minZ + iz * step;
+      const gy = groundAt(x, z, maxY);
+      if (gy === null || !isFinite(gy)) { idx[ix][iz] = -1; continue; }
+      // evita pontos dentro de paredes/fora
+      const blocked = mapBlocked(x, z, 1, 0, 0.7, gy + 0.9) || mapBlocked(x, z, -1, 0, 0.7, gy + 0.9) || mapBlocked(x, z, 0, 1, 0.7, gy + 0.9) || mapBlocked(x, z, 0, -1, 0.7, gy + 0.9);
+      if (blocked) { idx[ix][iz] = -1; continue; }
+      idx[ix][iz] = nodes.length / 3;
+      nodes.push(x, gy, z);
+    }
+  }
+  const edges = [];
+  for (let ix = 0; ix < nxCount; ix++) {
+    for (let iz = 0; iz < nzCount; iz++) {
+      const a = idx[ix][iz]; if (a < 0) continue;
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        if (dx === 0 && dz === 0) continue;
+        const jx = ix + dx, jz = iz + dz;
+        if (jx < 0 || jz < 0 || jx >= nxCount || jz >= nzCount) continue;
+        const b = idx[jx][jz]; if (b < 0 || b <= a) continue;
+        const ax = nodes[a*3], ay = nodes[a*3+1], az = nodes[a*3+2];
+        const bx = nodes[b*3], by = nodes[b*3+1], bz = nodes[b*3+2];
+        if (Math.abs(ay - by) > 1.8) continue;
+        if (mapBlocked(ax, az, bx-ax, bz-az, Math.hypot(bx-ax,bz-az), ay+0.9)) continue;
+        edges.push(a, b);
+      }
+    }
+  }
+  return { nodes: new Float32Array(nodes), edges: new Uint16Array(edges) };
+}
+
 function setCurrentMap(id) {
   const def = MAP_DEFS[id] || MAP_DEFS.cs_assault23;
   currentMapId = def.id;
@@ -153,11 +197,16 @@ function setCurrentMap(id) {
   MAP_SPAWNS = SPAWN_POLICE.concat(SPAWN_TERROR);
   buildMapGeometry(def.chunks, def.dust);
   // ajusta spawns ao chão real
-  const snapSpawns = arr => arr.forEach(sp => { const gy = groundAt(sp[0], sp[2], 40); if (gy !== null && isFinite(gy)) sp[1] = gy; });
+  const snapSpawns = arr => arr.forEach(sp => { const gy = groundAt(sp[0], sp[2], 60); if (gy !== null && isFinite(gy)) sp[1] = gy; });
   snapSpawns(SPAWN_POLICE); snapSpawns(SPAWN_TERROR);
-  const gys = groundAt(MAP_PLAYER_START[0], MAP_PLAYER_START[2], 40);
+  const gys = groundAt(MAP_PLAYER_START[0], MAP_PLAYER_START[2], 60);
   if (gys !== null && isFinite(gys)) MAP_PLAYER_START[1] = gys;
-  rebuildNav(def.navN, def.navE);
+  let navN = def.navN, navE = def.navE;
+  if (id === 'de_talca') {
+    const gen = generateRuntimeNav(4.0);
+    if (gen.nodes.length >= 12) { navN = gen.nodes; navE = gen.edges; }
+  }
+  rebuildNav(navN, navE);
   try { VOICE_SRC = def.voice || {}; } catch(e) { window.VOICE_SRC = def.voice || {}; }
   try { localStorage.setItem('cs_map', currentMapId); } catch(e) {}
   // reposiciona bots inativos para novos spawns
