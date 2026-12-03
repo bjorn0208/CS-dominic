@@ -4862,9 +4862,9 @@ function setCurrentMap(id) {
   MAP_SPAWNS = SPAWN_POLICE.concat(SPAWN_TERROR);
   buildMapGeometry(def.chunks, def.dust);
   // ajusta spawns ao chão real
-  const snapSpawns = arr => arr.forEach(sp => { const gy = groundAt(sp[0], sp[2], 60); if (gy !== null && isFinite(gy)) sp[1] = gy; });
+  const snapSpawns = arr => arr.forEach(sp => { const gy = groundAt(sp[0], sp[2], 80, sp[1]); if (gy !== null && isFinite(gy)) sp[1] = gy; });
   snapSpawns(SPAWN_POLICE); snapSpawns(SPAWN_TERROR);
-  const gys = groundAt(MAP_PLAYER_START[0], MAP_PLAYER_START[2], 60);
+  const gys = groundAt(MAP_PLAYER_START[0], MAP_PLAYER_START[2], 80, MAP_PLAYER_START[1]);
   if (gys !== null && isFinite(gys)) MAP_PLAYER_START[1] = gys;
   let navN = def.navN, navE = def.navE;
   if (id === 'de_talca' || id === 'de_city_battle2') {
@@ -4920,23 +4920,30 @@ function mapBlocked(x, z, dx, dz, dist, y) {
   mapRay.far = dist === undefined ? 0.65 : dist;
   return mapRay.intersectObject(mapMesh, true).length > 0;
 }
-function groundAt(x, z, fromY) {
+function groundAt(x, z, fromY, preferY) {
   gO.set(x, fromY, z);
   gRay.set(gO, gDown);
-  gRay.far = fromY + 2;
-  const h = gRay.intersectObject(mapMesh, true)[0];
-  return h ? fromY - h.distance : null;
+  gRay.far = fromY + 60;
+  const hits = gRay.intersectObject(mapMesh, true);
+  if (!hits.length) return null;
+  // se preferY definido, pega hit mais próximo desse Y (evita laje no topo)
+  if (typeof preferY === 'number') {
+    let best = hits[0], bd = Math.abs((fromY - best.distance) - preferY);
+    for (const h of hits) { const y = fromY - h.distance; const d = Math.abs(y - preferY); if (d < bd) { bd = d; best = h; } }
+    return fromY - best.distance;
+  }
+  return fromY - hits[0].distance;
 }
 function safeSpawnPoint(sp) {
   let x=sp[0], y=sp[1], z=sp[2];
-  const gy = groundAt(x, z, 60);
+  const gy = groundAt(x, z, 80, y);
   if (gy !== null && isFinite(gy)) y = gy;
   // se dentro de parede, tenta deslocar e depois nav nearest
   const blocked = () => mapBlocked(x,z,1,0,0.45,y+0.9) && mapBlocked(x,z,-1,0,0.45,y+0.9) && mapBlocked(x,z,0,1,0.45,y+0.9) && mapBlocked(x,z,0,-1,0.45,y+0.9);
   if (blocked()) {
-    for (const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1],[2,0],[-2,0],[0,2],[0,-2]]) {
+    for (const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1],[2,0],[-2,0],[0,2],[0,-2],[3,0],[-3,0],[0,3],[0,-3]]) {
       const nx=x+dx*0.8, nz=z+dz*0.8;
-      const ng = groundAt(nx,nz,60);
+      const ng = groundAt(nx,nz,80, y);
       const ny = (ng!==null&&isFinite(ng))?ng:y;
       if (!(mapBlocked(nx,nz,1,0,0.45,ny+0.9) && mapBlocked(nx,nz,-1,0,0.45,ny+0.9) && mapBlocked(nx,nz,0,1,0.45,ny+0.9) && mapBlocked(nx,nz,0,-1,0.45,ny+0.9))) {
         return [nx,ny,nz];
