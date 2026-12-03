@@ -5448,7 +5448,7 @@ function animate(dt) {
 
 /* ---------------- AK-47 (MDL convertido) ---------------- */
 const akGun = new THREE.Group();
-akGun.position.set(0.22, -0.02, -0.14);
+akGun.position.set(0.20, -0.03, -0.12);
 gunRoot.add(akGun);
 akGun.visible = false;
 const akTex = [];
@@ -5981,7 +5981,7 @@ function updateWeaponView(dt) {
       z: -0.14 + kick * 0.022 + (equipT > 0 ? -0.1 * equipT : 0)
     };
     const ads = weapon === 'ak'
-      ? { x: 0.0, y: -0.072, z: -0.11 + kick * 0.006 }
+      ? { x: 0.0, y: -0.068, z: -0.10 + kick * 0.006 }
       : { x: 0.0, y: -0.058, z: -0.085 + kick * 0.008 };
     g.position.set(lerp(hip.x, ads.x, aimT), lerp(hip.y, ads.y, aimT), lerp(hip.z, ads.z, aimT));
     g.rotation.z = lerp(bob * 0.006, 0, aimT);
