@@ -4,10 +4,12 @@
 
 const WEAPONS = {
   m4: { name: 'M4A1', mag: 30, reserveMax: 150, dmgBody: 34, dmgHead: 150, dmgLeg: 22, rpm: 660, auto: true, spread: 0.0048, reloadTime: 0, sound: 'm4' },
-  pistol: { name: 'GLOCK 18', mag: 20, reserveMax: 100, dmgBody: 26, dmgHead: 115, dmgLeg: 17, rpm: 900, auto: false, spread: 0.0085, reloadTime: 1.55, sound: 'pistol' }
+  ak: { name: 'AK-47', mag: 30, reserveMax: 120, dmgBody: 36, dmgHead: 150, dmgLeg: 23, rpm: 600, auto: true, spread: 0.0055, reloadTime: 0, sound: 'm4' },
+  pistol: { name: 'USP-S', mag: 20, reserveMax: 100, dmgBody: 26, dmgHead: 115, dmgLeg: 17, rpm: 900, auto: false, spread: 0.0085, reloadTime: 1.55, sound: 'pistol' }
 };
 const WS = {
   m4: { ammo: 30, reserve: 120, reloading: 0 },
+  ak: { ammo: 30, reserve: 120, reloading: 0 },
   pistol: { ammo: 20, reserve: 80, reloading: 0 }
 };
 let weapon = 'm4';
@@ -98,33 +100,125 @@ function animate(dt) {
   setPose(animTmp); skin();
 }
 
-/* ---------------- pistola procedural ---------------- */
+
+/* ---------------- AK-47 (MDL convertido) ---------------- */
+const akGun = new THREE.Group();
+akGun.position.set(0.22, -0.02, -0.14);
+gunRoot.add(akGun);
+akGun.visible = false;
+const akTex = [];
+const AK_NB = (typeof AK_MODEL!=='undefined' ? AK_MODEL.parent.length : 0);
+const AK_ANIM = (typeof AK_MODEL!=='undefined' ? AK_MODEL.anims : null);
+const AK_BM = new Float32Array(AK_NB * 12);
+const akSkins = [];
+let akAnim = 'draw', akAnimT = 0, akAnimLoop = false;
+const akTmp = new Float32Array(6 * AK_NB);
+if (typeof AK_MODEL !== 'undefined') {
+  WEAPONS.ak.reloadTime = AK_ANIM.reload.frames.length / AK_ANIM.reload.fps;
+  AK_MODEL.parts.forEach(p => {
+    const n=p.bone.length, geo=new THREE.BufferGeometry();
+    const attr=new THREE.BufferAttribute(new Float32Array(n*3),3); attr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position',attr);
+    geo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(p.uv),2));
+    const ix=p.idx.slice(); for(let i=0;i<ix.length;i+=3){const q=ix[i+1];ix[i+1]=ix[i+2];ix[i+2]=q;}
+    geo.setIndex(ix);
+    const akTexIdx=(p.tex>=0&&p.tex<AK_MODEL.tex.length)?p.tex:0;
+    if(!akTex[akTexIdx]){const tx=new THREE.TextureLoader().load('data:image/png;base64,'+AK_MODEL.tex[akTexIdx].png); tx.magFilter=THREE.NearestFilter; tx.encoding=THREE.sRGBEncoding; akTex[akTexIdx]=tx;}
+    const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:akTex[akTexIdx],roughness:.55,metalness:.25}));
+    mesh.frustumCulled=false; mesh.castShadow=false; akGun.add(mesh); akSkins.push({p,n,attr,geo});
+  });
+}
+function akSetPose(fr){
+  for(let i=0;i<AK_NB;i++){const o=6*i,px=fr[o],py=fr[o+1],pz=fr[o+2]; const pitch=fr[o+4],yaw=fr[o+5],roll=fr[o+3];
+    const sp=Math.sin(pitch),cp=Math.cos(pitch),sy=Math.sin(yaw),cy=Math.cos(yaw); const sr=Math.sin(roll),cr=Math.cos(roll);
+    const l=[cp*cy,sr*sp*cy-cr*sy,cr*sp*cy+sr*sy,px, cp*sy,sr*sp*sy+cr*cy,cr*sp*sy-sr*cy,py, -sp,sr*cp,cr*cp,pz];
+    const par=AK_MODEL.parent[i], b=12*i;
+    if(par<0){for(let k=0;k<12;k++) AK_BM[b+k]=l[k];}
+    else{const a=12*par; for(let r=0;r<3;r++) for(let c=0;c<4;c++) AK_BM[b+4*r+c]=AK_BM[a+4*r]*l[c]+AK_BM[a+4*r+1]*l[4+c]+AK_BM[a+4*r+2]*l[8+c]+(c===3?AK_BM[a+4*r+3]:0);}
+  }
+}
+function akSkin(){for(const m of akSkins){const P0=m.p,pos=m.attr.array; for(let k=0;k<m.n;k++){const b=12*P0.bone[k],x=P0.pos[3*k],y=P0.pos[3*k+1],z=P0.pos[3*k+2]; const qx=AK_BM[b]*x+AK_BM[b+1]*y+AK_BM[b+2]*z+AK_BM[b+3]; const qy=AK_BM[b+4]*x+AK_BM[b+5]*y+AK_BM[b+6]*z+AK_BM[b+7]; const qz=AK_BM[b+8]*x+AK_BM[b+9]*y+AK_BM[b+10]*z+AK_BM[b+11]; pos[3*k]=-qy*S; pos[3*k+1]=qz*S; pos[3*k+2]=-qx*S;} m.attr.needsUpdate=true; m.geo.computeVertexNormals();}}
+function akPlay(name,loop){akAnim=name; akAnimT=0; akAnimLoop=!!loop;}
+function akAnimate(dt){ if(!AK_ANIM) return; const A=AK_ANIM[akAnim]||AK_ANIM.idle,n=A.frames.length; akAnimT+=dt; let t=akAnimT*A.fps; if(akAnimLoop) t%=n; else if(t>=n-1){ if(akAnim!=='idle'){akPlay('idle',true); return akAnimate(0);} t=n-1; } const i0=Math.floor(t),f=t-i0,i1=akAnimLoop?(i0+1)%n:Math.min(i0+1,n-1); const fa=A.frames[i0],fb=A.frames[i1]; for(let k=0;k<akTmp.length;k++) akTmp[k]=fa[k]+(fb[k]-fa[k])*f; akSetPose(akTmp); akSkin(); }
+/* ---------------- pistola USP-S (MDL convertido) ---------------- */
 const pistol = new THREE.Group();
 pistol.position.set(0.2, -0.17, -0.32);
 gunRoot.add(pistol);
 pistol.visible = false;
-(function buildPistol() {
-  const metal = new THREE.MeshStandardMaterial({ color: 0x272b2f, metalness: 0.62, roughness: 0.34 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x121416, metalness: 0.35, roughness: 0.55 });
-  const grip = new THREE.MeshStandardMaterial({ color: 0x1a1d1f, metalness: 0.1, roughness: 0.85 });
-  const add = (geo, mat, x, y, z, rx) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    if (rx) m.rotation.x = rx;
-    m.castShadow = false;
-    pistol.add(m);
-    return m;
-  };
-  add(new THREE.BoxGeometry(0.047, 0.056, 0.21), metal, 0, 0.03, -0.07);
-  add(new THREE.BoxGeometry(0.032, 0.032, 0.04), dark, 0, 0.03, -0.19);
-  add(new THREE.BoxGeometry(0.04, 0.036, 0.155), dark, 0, -0.006, -0.06);
-  add(new THREE.BoxGeometry(0.044, 0.14, 0.062), grip, 0, -0.078, 0.012, 0.18);
-  add(new THREE.BoxGeometry(0.05, 0.018, 0.055), metal, 0, -0.148, 0.028, 0.18);
-  add(new THREE.BoxGeometry(0.007, 0.014, 0.012), dark, 0, 0.062, -0.165);
-  add(new THREE.BoxGeometry(0.007, 0.014, 0.012), dark, 0, 0.062, 0.018);
-  add(new THREE.BoxGeometry(0.012, 0.034, 0.012), dark, 0, -0.024, -0.003);
-  add(new THREE.TorusGeometry(0.018, 0.004, 6, 10, Math.PI), dark, 0, -0.028, -0.045, Math.PI / 2);
-})();
+
+const uspTex = [];
+const USP_NB = (typeof USP_MODEL!=='undefined' ? USP_MODEL.parent.length : 0);
+const USP_AN = (typeof USP_MODEL!=='undefined' ? USP_MODEL.anims : null);
+const USP_BM = new Float32Array(USP_NB * 12);
+const uspSkins = [];
+let uspAnim = 'draw', uspAnimT = 0, uspAnimLoop = false;
+const uspTmp = new Float32Array(6 * USP_NB);
+
+if (typeof USP_MODEL !== 'undefined') {
+  WEAPONS.pistol.reloadTime = USP_AN.reload.frames.length / USP_AN.reload.fps;
+  USP_MODEL.parts.forEach(p => {
+    const n = p.bone.length, geo = new THREE.BufferGeometry();
+    const attr = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+    attr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', attr);
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(p.uv), 2));
+    const ix = p.idx.slice();
+    for (let i = 0; i < ix.length; i += 3) { const q = ix[i+1]; ix[i+1]=ix[i+2]; ix[i+2]=q; }
+    geo.setIndex(ix);
+    const uspTexIdx = (p.tex>=0 && p.tex<USP_MODEL.tex.length) ? p.tex : 0;
+    if (!uspTex[uspTexIdx]) {
+      const tx = new THREE.TextureLoader().load('data:image/png;base64,' + USP_MODEL.tex[uspTexIdx].png);
+      tx.magFilter = THREE.NearestFilter; tx.encoding = THREE.sRGBEncoding;
+      uspTex[p.tex] = tx;
+    }
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: uspTex[p.tex], roughness: 0.55, metalness: 0.25 }));
+    mesh.frustumCulled = false; mesh.castShadow = false;
+    pistol.add(mesh);
+    uspSkins.push({ p, n, attr, geo });
+  });
+}
+
+function uspSetPose(fr) {
+  for (let i = 0; i < USP_NB; i++) {
+    const o = 6 * i, px = fr[o], py = fr[o+1], pz = fr[o+2];
+    const pitch = fr[o+4], yaw = fr[o+5], roll = fr[o+3];
+    const sp=Math.sin(pitch), cp=Math.cos(pitch), sy=Math.sin(yaw), cy=Math.cos(yaw);
+    const sr=Math.sin(roll), cr=Math.cos(roll);
+    const l=[cp*cy,sr*sp*cy-cr*sy,cr*sp*cy+sr*sy,px, cp*sy,sr*sp*sy+cr*cy,cr*sp*sy-sr*cy,py, -sp,sr*cp,cr*cp,pz];
+    const par=USP_MODEL.parent[i], b=12*i;
+    if (par<0) { for (let k=0;k<12;k++) USP_BM[b+k]=l[k]; }
+    else {
+      const a=12*par;
+      for (let r=0;r<3;r++) for (let c=0;c<4;c++)
+        USP_BM[b+4*r+c]=USP_BM[a+4*r]*l[c]+USP_BM[a+4*r+1]*l[4+c]+USP_BM[a+4*r+2]*l[8+c]+(c===3?USP_BM[a+4*r+3]:0);
+    }
+  }
+}
+function uspSkin() {
+  for (const m of uspSkins) {
+    const P0=m.p, pos=m.attr.array;
+    for (let k=0;k<m.n;k++){
+      const b=12*P0.bone[k], x=P0.pos[3*k], y=P0.pos[3*k+1], z=P0.pos[3*k+2];
+      const qx=USP_BM[b]*x+USP_BM[b+1]*y+USP_BM[b+2]*z+USP_BM[b+3];
+      const qy=USP_BM[b+4]*x+USP_BM[b+5]*y+USP_BM[b+6]*z+USP_BM[b+7];
+      const qz=USP_BM[b+8]*x+USP_BM[b+9]*y+USP_BM[b+10]*z+USP_BM[b+11];
+      pos[3*k]=-qy*S; pos[3*k+1]=qz*S; pos[3*k+2]=-qx*S;
+    }
+    m.attr.needsUpdate=true; m.geo.computeVertexNormals();
+  }
+}
+function uspPlay(name,loop){ uspAnim=name; uspAnimT=0; uspAnimLoop=!!loop; }
+function uspAnimate(dt){
+  if (!USP_AN) return;
+  const A=USP_AN[uspAnim]||USP_AN.idle, n=A.frames.length;
+  uspAnimT+=dt; let t=uspAnimT*A.fps;
+  if (uspAnimLoop) t%=n;
+  else if (t>=n-1){ if (uspAnim!=='idle'){ uspPlay('idle',true); return uspAnimate(0);} t=n-1; }
+  const i0=Math.floor(t), f=t-i0, i1=uspAnimLoop?(i0+1)%n:Math.min(i0+1,n-1);
+  const fa=A.frames[i0], fb=A.frames[i1];
+  for (let k=0;k<uspTmp.length;k++) uspTmp[k]=fa[k]+(fb[k]-fa[k])*f;
+  uspSetPose(uspTmp); uspSkin();
+}
 
 /* ---------------- boca do cano / flash ---------------- */
 const m4Muzzle = new THREE.Object3D();
@@ -133,6 +227,9 @@ gun.add(m4Muzzle);
 const pistolMuzzle = new THREE.Object3D();
 pistolMuzzle.position.set(0, 0.03, -0.212);
 pistol.add(pistolMuzzle);
+const akMuzzle = new THREE.Object3D();
+akMuzzle.position.set(-0.1664, -0.0968, -0.7426);
+akGun.add(akMuzzle);
 
 const flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({
   map: softDot, color: 0xffd28a, transparent: true, opacity: 0.95,
@@ -147,10 +244,11 @@ flashSprite.add(flashLight);
 
 function setFlashWeapon() {
   if (weapon === 'm4') { gun.add(flashSprite); flashSprite.position.copy(m4Muzzle.position); }
+  else if (weapon === 'ak') { akGun.add(flashSprite); flashSprite.position.copy(akMuzzle.position); }
   else { pistol.add(flashSprite); flashSprite.position.copy(pistolMuzzle.position); }
 }
 function muzzleWorld() {
-  const o = weapon === 'm4' ? m4Muzzle : pistolMuzzle;
+  const o = weapon === 'm4' ? m4Muzzle : (weapon === 'ak' ? akMuzzle : pistolMuzzle);
   o.updateWorldMatrix(true, false);
   return o.getWorldPosition(new THREE.Vector3());
 }
@@ -321,9 +419,10 @@ const shotNdc = new THREE.Vector2(0, 0);
 function currentSpread() {
   const w = WEAPONS[weapon];
   let sp = w.spread;
+  if (aimT > 0.01) sp *= lerp(1, 0.28, aimT);
   if (P.crouch > 0.5) sp *= 0.58;
   if (!P.onGround) sp *= 2.6;
-  if (isMoving) sp *= 2.1;
+  if (isMoving) sp *= lerp(2.1, 1.35, aimT);
   if (weapon === 'm4' && firing) sp *= 1.08;
   return sp;
 }
@@ -331,7 +430,10 @@ function reload() {
   const w = WEAPONS[weapon], st = WS[weapon];
   if (st.reloading > 0 || st.ammo >= w.mag || st.reserve <= 0) return;
   st.reloading = w.reloadTime;
+  aiming = false; try{document.getElementById('aimBtn').classList.remove('on')}catch(e){}
   if (weapon === 'm4') play('reload', false);
+  if (weapon === 'ak') akPlay('reload', false);
+  if (weapon === 'pistol' && typeof uspPlay === 'function') uspPlay('reload', false);
   AU.reload(weapon === 'm4' ? 'm4' : 'pistol');
   updateHud();
 }
@@ -348,15 +450,18 @@ function switchWeapon(next, force) {
   for (const k of ['m4', 'pistol']) WS[k].reloading = 0;
   weapon = next;
   gun.visible = next === 'm4';
+  akGun.visible = next === 'ak';
   pistol.visible = next === 'pistol';
   setFlashWeapon();
   if (next === 'm4') play('draw', false);
-  else pistolDraw = 0.38;
+  else if (next === 'ak') akPlay('draw', false);
+  else { pistolDraw = 0.38; if (typeof uspPlay==='function') uspPlay('draw', false); }
   equipT = 0.3;
   AU.click();
   updateHud();
 }
-function toggleWeapon() { switchWeapon(weapon === 'm4' ? 'pistol' : 'm4'); }
+function primaryWeapon() { if (mode==='mp') return mySlot===1 ? 'ak' : 'm4'; return playerTeam==='terror' ? 'ak' : 'm4'; }
+function toggleWeapon() { const p = primaryWeapon(); switchWeapon(weapon === 'pistol' ? p : 'pistol'); }
 
 function tryShoot(now) {
   const w = WEAPONS[weapon], st = WS[weapon];
@@ -386,7 +491,18 @@ function tryShoot(now) {
 
   if (h) {
     end = h.point.clone();
-    const part = h.object.userData.part || 'body';
+    let part = h.object.userData.part || 'body';
+    if (h.object.userData.botRef && (h.object.userData.isSkinnedBot || !h.object.userData.part)) {
+      const by = h.object.userData.botRef.root.position.y;
+      if (h.point.y >= by + 1.38) part = 'head';
+      else if (h.point.y <= by + 0.72) part = 'leg';
+      else part = 'body';
+    } else if (h.object.userData.isSkinnedRemote) {
+      const ry = (typeof remoteRoot !== 'undefined' && remoteRoot) ? remoteRoot.position.y : 0;
+      if (h.point.y >= ry + 1.38) part = 'head';
+      else if (h.point.y <= ry + 0.72) part = 'leg';
+      else part = 'body';
+    }
     const dmg = part === 'head' ? w.dmgHead : (part === 'leg' ? w.dmgLeg : w.dmgBody);
     if (h.object.userData.botRef) {
       shotsHit++;
@@ -478,17 +594,18 @@ function updateGrenades(dt) {
   }
 }
 function resetWeapons() {
-  for (const k of ['m4', 'pistol']) {
+  for (const k of ['m4', 'ak', 'pistol']) {
     const w = WEAPONS[k], st = WS[k];
     st.ammo = w.mag; st.reserve = Math.floor(w.reserveMax * 0.8); st.reloading = 0;
   }
   grenades = 2;
-  weapon = 'm4';
-  gun.visible = true; pistol.visible = false;
+  weapon = primaryWeapon();
+  gun.visible = weapon === 'm4'; akGun.visible = weapon === 'ak'; pistol.visible = false;
   setFlashWeapon();
-  play('draw', false);
+  if (weapon==='ak') akPlay('draw',false); else play('draw',false);
   equipT = 0.4;
   pistolDraw = 0;
+  aiming = false; aimT = 0; try{document.getElementById('aimBtn').classList.remove('on')}catch(e){}
   updateHud();
 }
 
@@ -497,26 +614,47 @@ function updateWeaponView(dt) {
   kick = Math.max(0, kick - dt * 9);
   pistolKick = Math.max(0, pistolKick - dt * 10);
   pistolDraw = Math.max(0, pistolDraw - dt);
-  const bob = isMoving ? Math.sin(bobT) : Math.sin(bobT * 0.4) * 0.25;
 
-  if (weapon === 'm4') {
-    animate(dt);
-    gun.position.set(
-      0.22 + bob * 0.004,
-      -0.02 + Math.abs(bob) * 0.005 - P.crouch * 0.015,
-      -0.14 + kick * 0.022 + (equipT > 0 ? -0.1 * equipT : 0)
-    );
-    gun.rotation.z = bob * 0.006;
+  const canAim = playing && !paused && (mode === 'solo' || mpAlive) && WS[weapon].reloading <= 0 && equipT <= 0;
+  const wantAim = aiming && canAim;
+  aimT = lerp(aimT, wantAim ? 1 : 0, 1 - Math.exp(-dt * 14));
+
+  const bobAmt = isMoving ? Math.sin(bobT) : Math.sin(bobT * 0.4) * 0.25;
+  const hipBob = lerp(1, 0.18, aimT);
+  const bob = bobAmt * hipBob;
+
+  if (weapon === 'm4' || weapon === 'ak') {
+    if (weapon === 'ak') akAnimate(dt); else animate(dt);
+    const g = weapon === 'ak' ? akGun : gun;
+    const hip = weapon === 'ak' ? {
+      x: 0.22 + bob * 0.004,
+      y: -0.03 + Math.abs(bob) * 0.005 - P.crouch * 0.015,
+      z: -0.14 + kick * 0.022 + (equipT > 0 ? -0.1 * equipT : 0)
+    } : {
+      x: 0.22 + bob * 0.004,
+      y: -0.02 + Math.abs(bob) * 0.005 - P.crouch * 0.015,
+      z: -0.14 + kick * 0.022 + (equipT > 0 ? -0.1 * equipT : 0)
+    };
+    const ads = weapon === 'ak'
+      ? { x: 0.0, y: -0.072, z: -0.11 + kick * 0.006 }
+      : { x: 0.0, y: -0.058, z: -0.085 + kick * 0.008 };
+    g.position.set(lerp(hip.x, ads.x, aimT), lerp(hip.y, ads.y, aimT), lerp(hip.z, ads.z, aimT));
+    g.rotation.z = lerp(bob * 0.006, 0, aimT);
+    g.rotation.x = lerp(0, 0, aimT);
+    g.rotation.y = lerp(0, 0, aimT);
   } else {
-    const rl = WS.pistol.reloading > 0 ? 1 - WS.pistol.reloading / WEAPONS.pistol.reloadTime : 0;
+    uspAnimate(dt);
     const drawK = pistolDraw > 0 ? (pistolDraw / 0.38) : 0;
-    pistol.position.set(
-      0.2 + bob * 0.005,
-      -0.17 + Math.abs(bob) * 0.006 - P.crouch * 0.015 - drawK * 0.16,
-      -0.32 + pistolKick * 0.03
-    );
-    pistol.rotation.x = -pistolKick * 0.22 - drawK * 0.8 - Math.sin(Math.PI * rl) * 0.95;
-    pistol.rotation.z = bob * 0.008 + Math.sin(Math.PI * rl) * 0.18;
+    const hip = {
+      x: 0.22 + bob * 0.004,
+      y: -0.02 + Math.abs(bob) * 0.005 - P.crouch * 0.015 - drawK * 0.08,
+      z: -0.14 + pistolKick * 0.02 + (equipT > 0 ? -0.1 * equipT : 0)
+    };
+    const ads = { x: 0.0, y: -0.06, z: -0.085 + pistolKick * 0.008 };
+    pistol.position.set(lerp(hip.x, ads.x, aimT), lerp(hip.y, ads.y, aimT), lerp(hip.z, ads.z, aimT));
+    pistol.rotation.z = lerp(bob * 0.006, 0, aimT);
+    pistol.rotation.x = lerp(0, 0, aimT);
+    pistol.rotation.y = lerp(0, 0, aimT);
   }
 
   if (WS[weapon].reloading > 0) {

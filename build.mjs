@@ -11,10 +11,15 @@ const gameFiles = fs.readdirSync(gameDir).filter(f => f.endsWith('.js')).sort();
 
 const parts = {
   THREE: read('vendor/three.min.js'),
+  GLTFLOADER: read('vendor/GLTFLoader.js') + '\n' + read('vendor/SkeletonUtils.js'),
   QRCODE: read('vendor/qrcode.min.js'),
   WEAPON: read('src/assets/weapon.js'),
-  MAP: read('src/assets/map.js'),
+  MAP: read('src/assets/map.js').replace('const MAP_CHUNKS','var MAP_CHUNKS'),
   NAVVOICE: read('src/assets/navvoice.js'),
+  SOLDIER: read('src/assets/soldier.js'),
+  USP: read('src/assets/usp_model.js'),
+  AK: read('src/assets/ak_model.js'),
+  TALCA: read('src/assets/talca.js'),
   GAME: gameFiles.map(f => `\n/* ---- ${f} ---- */\n` + read(`src/game/${f}`)).join('\n')
 };
 

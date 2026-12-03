@@ -7,13 +7,15 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Arial
 canvas{display:block;position:fixed;inset:0}
 .hidden{display:none!important}
 /* ---------- mira ---------- */
-#cross{position:fixed;left:50%;top:50%;width:0;height:0;pointer-events:none;z-index:6;--gap:5px}
-#cross i{position:absolute;background:#7CFC00;box-shadow:0 0 3px rgba(0,0,0,.9);border-radius:1px}
+#cross{position:fixed;left:50%;top:50%;width:0;height:0;pointer-events:none;z-index:6;--gap:5px;transition:opacity .12s ease}
+#cross i{position:absolute;background:#7CFC00;box-shadow:0 0 3px rgba(0,0,0,.9);border-radius:1px;transition:opacity .12s ease,transform .12s ease}
 #cross .t{width:2px;height:8px;left:-1px;top:calc(-1*var(--gap) - 8px)}
 #cross .b{width:2px;height:8px;left:-1px;top:var(--gap)}
 #cross .l{width:8px;height:2px;top:-1px;left:calc(-1*var(--gap) - 8px)}
 #cross .r{width:8px;height:2px;top:-1px;left:var(--gap)}
 #cross .dot{width:2px;height:2px;left:-1px;top:-1px;opacity:.9}
+body.aiming #cross .t,body.aiming #cross .b,body.aiming #cross .l,body.aiming #cross .r{opacity:0}
+body.aiming #cross .dot{width:4px;height:4px;left:-2px;top:-2px;opacity:1;box-shadow:0 0 8px rgba(124,252,0,.65)}
 #hitmarker{position:fixed;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;pointer-events:none;z-index:7;opacity:0;transition:opacity .06s}
 #hitmarker.show{opacity:1}
 #hitmarker i{position:absolute;width:10px;height:2px;background:#fff;box-shadow:0 0 3px #000;top:12px;left:8px}
@@ -100,6 +102,7 @@ body.touch #touch{display:block}
 .tbtn:active,.tbtn.on{background:rgba(124,252,0,.32);border-color:#7CFC00}
 #fire{right:30px;bottom:28px;width:108px;height:108px;background:rgba(210,60,35,.55);font-size:15px}
 #reload{right:152px;bottom:52px;width:60px;height:60px;background:rgba(35,105,195,.50)}
+#aimBtn{right:222px;bottom:52px;width:52px;height:52px;background:rgba(60,100,80,.45);font-size:11px}
 #nadeBtn{right:158px;bottom:126px;width:52px;height:52px;background:rgba(120,140,50,.45)}
 #crouchBtn{right:92px;bottom:148px;width:52px;height:52px;background:rgba(60,80,100,.45)}
 #swapBtn{right:28px;bottom:148px;width:52px;height:52px;background:rgba(60,80,100,.45)}
@@ -115,6 +118,15 @@ body.touch #topbar b{font-size:13px}
 body.touch #killfeed{top:48px;right:10px}
 body.touch #banner{font-size:30px}
 body.touch #lowhp{opacity:0}
+#deathFx{position:fixed;inset:0;z-index:27;display:none;align-items:center;justify-content:center;flex-direction:column;pointer-events:none;background:radial-gradient(circle at 50% 55%,rgba(0,0,0,.15),rgba(0,0,0,.72))}
+#deathFx.show{display:flex}
+#deathFx .grave{position:relative;width:90px;height:120px;margin-bottom:18px;filter:drop-shadow(0 8px 18px rgba(0,0,0,.7));animation:graveRise .9s ease-out}
+#deathFx .grave .crossV{position:absolute;left:39px;top:0;width:12px;height:95px;background:#d8d2c8;border-radius:4px}
+#deathFx .grave .crossH{position:absolute;left:18px;top:24px;width:54px;height:12px;background:#d8d2c8;border-radius:4px}
+#deathFx .grave .base{position:absolute;left:10px;bottom:0;width:70px;height:18px;background:#8a8378;border-radius:6px 6px 2px 2px}
+#deathFx .msg{font:900 clamp(28px,6vw,54px) "Arial Black","Arial Narrow",Arial;color:#ff4b4b;letter-spacing:2px;text-shadow:0 4px 18px rgba(0,0,0,.9),0 0 24px rgba(255,40,40,.35);animation:deathMsg .35s ease-out}
+@keyframes graveRise{from{opacity:0;transform:translateY(40px) scale(.8)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes deathMsg{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:scale(1)}}
 </style></head>
 <body>
 <div id="cross"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="dot"></i></div>
@@ -130,7 +142,7 @@ body.touch #lowhp{opacity:0}
 
 <div id="menu" class="overlay hidden"><div class="box">
   <h1 id="menuTitle">PAUSADO</h1>
-  <p class="pc">Clique para voltar · <kbd>WASD</kbd> mover · <kbd>Mouse</kbd> mirar · <kbd>Clique</kbd> atirar · <kbd>R</kbd> recarregar</p>
+  <p class="pc">Clique para voltar · <kbd>WASD</kbd> mover · <kbd>Mouse</kbd> olhar · <kbd>Clique esq.</kbd> atirar · <kbd>Clique dir.</kbd> mirar · <kbd>R</kbd> recarregar</p>
   <p class="pc"><kbd>Shift</kbd> correr · <kbd>Ctrl</kbd>/<kbd>C</kbd> agachar · <kbd>Espaço</kbd> pular · <kbd>G</kbd> granada · <kbd>1</kbd>/<kbd>2</kbd> arma · <kbd>M</kbd> som</p>
   <p class="mob">Toque para voltar ao jogo</p>
   <p><small id="menuHint"></small></p>
@@ -141,6 +153,7 @@ body.touch #lowhp{opacity:0}
   <div id="joyBase"><div id="joyKnob"></div></div>
   <div id="fire" class="tbtn">DISPARAR</div>
   <div id="reload" class="tbtn">R</div>
+  <div id="aimBtn" class="tbtn">MIRA</div>
   <div id="nadeBtn" class="tbtn">HE</div>
   <div id="crouchBtn" class="tbtn">AGACHAR</div>
   <div id="swapBtn" class="tbtn">ARMA</div>
@@ -152,9 +165,17 @@ body.touch #lowhp{opacity:0}
   <h1>CS · ASSAULT 23</h1>
   <div class="sub">DOMINIC EDITION</div>
   <div id="lobbyMain">
+    <div style="display:flex;gap:8px;margin-bottom:8px">
+      <button id="bTeamPolice" class="alt" style="flex:1;padding:10px;border:2px solid #7CFC00;background:#1f3b24">POLÍCIA</button>
+      <button id="bTeamTerror" class="alt" style="flex:1;padding:10px;border:2px solid #555;background:#222">TERRORISTA</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <button id="bMapAssault" class="alt" style="flex:1;padding:10px;border:2px solid #7CFC00;background:#1f3b24;font-size:13px">CS_ASSAULT23</button>
+      <button id="bMapTalca" class="alt" style="flex:1;padding:10px;border:2px solid #555;background:#222;font-size:13px">DE_TALCA</button>
+    </div>
     <button id="bSolo">Jogar sozinho (bots)</button>
     <button id="bOnline">Jogar online com parceiro</button>
-    <div class="hint">Online: crie uma sala e envie o link/código para seu amigo.</div>
+    <div class="hint">Escolha time e mapa. Polícia nasce fora · Terroristas no lado oposto. Online: crie sala e envie o link/código.</div>
   </div>
   <div id="lobbyOnline" class="hidden">
     <div id="onlineConnect">
@@ -178,6 +199,7 @@ body.touch #lowhp{opacity:0}
   <div id="lobbyStatus"></div>
 </div></div>
 
+<div id="deathFx"><div class="grave"><div class="crossV"></div><div class="crossH"></div><div class="base"></div></div><div class="msg">SE FUDEU</div></div>
 <div id="end" class="overlay"><div class="box">
   <h1 id="endTitle">FIM</h1>
   <p id="endSub"></p>
@@ -188,9 +210,14 @@ body.touch #lowhp{opacity:0}
 </div></div>
 
 <script>/*__THREE__*/</script>
+<script>/*__GLTFLOADER__*/</script>
 <script>/*__QRCODE__*/</script>
 <script>/*__WEAPON__*/</script>
 <script>/*__MAP__*/</script>
 <script>/*__NAVVOICE__*/</script>
+<script>/*__SOLDIER__*/</script>
+<script>/*__USP__*/</script>
+<script>/*__AK__*/</script>
+<script>/*__TALCA__*/</script>
 <script>/*__GAME__*/</script>
 </body></html>

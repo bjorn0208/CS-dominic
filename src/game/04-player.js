@@ -5,7 +5,7 @@
 let mode = 'solo';
 let playing = false, paused = true;
 let playerHP = 100, invuln = 0;
-let firing = false, isMoving = false;
+let firing = false, aiming = false, aimT = 0, isMoving = false;
 let viewKick = 0, shake = 0;
 let bobT = 0, stepAcc = 0, stepSide = 0;
 let roundNo = 1, score = 0, kills = 0, headshots = 0;
@@ -28,13 +28,19 @@ const joy = { id: -1, x0: 0, y0: 0, dx: 0, dy: 0 };
 let touchCrouch = false;
 
 /* ---------------- spawn / movimento ---------------- */
-function spawnPlayer() {
-  P.x = MAP_PLAYER_START[0];
-  P.z = MAP_PLAYER_START[2];
-  const g = groundAt(P.x, P.z, MAP_PLAYER_START[1] + 1.5);
-  P.y = g === null ? MAP_PLAYER_START[1] : g;
+function pickSpawn(team, slot) {
+  const arr = team === 'terror' ? SPAWN_TERROR : SPAWN_POLICE;
+  const i = Math.abs((slot || 0)) % arr.length;
+  return arr[i] || MAP_PLAYER_START;
+}
+function spawnPlayer(team, slot) {
+  const sp = pickSpawn(team || (mode === 'mp' ? (mySlot === 1 ? 'terror' : 'police') : playerTeam), slot || 0);
+  P.x = sp[0]; P.z = sp[2];
+  const g = groundAt(P.x, P.z, sp[1] + 1.5);
+  P.y = g === null ? sp[1] : g;
   P.vy = 0; P.onGround = true; P.crouch = 0;
-  P.yaw = Math.atan2(P.x, P.z);   // olha para o centro do mapa
+  const center = team === 'terror' ? SPAWN_POLICE[0] : SPAWN_TERROR[0];
+  P.yaw = Math.atan2(center[0] - P.x, center[2] - P.z);
   P.pitch = 0;
 }
 function collide() {
@@ -107,6 +113,10 @@ function updatePlayerView(dt) {
   viewKick = lerp(viewKick, 0, Math.min(1, dt * 9));
   shake = Math.max(0, shake - dt * 2.2);
 
+  const targetFov = 72 - aimT * 20;
+  if (Math.abs(cam.fov - targetFov) > 0.01) { cam.fov = targetFov; cam.updateProjectionMatrix(); }
+  document.body.classList.toggle('aiming', aimT > 0.35);
+
   cam.position.set(P.x, P.y + eyeH + bobY, P.z);
   cam.rotation.y = P.yaw + (shake > 0 ? rnd(-1, 1) * shake * 0.012 : 0);
   cam.rotation.x = clamp(P.pitch + viewKick, -1.55, 1.55) + (shake > 0 ? rnd(-1, 1) * shake * 0.01 : 0);
@@ -124,6 +134,16 @@ function flashHurt() {
   clearTimeout(flashHurt.t);
   flashHurt.t = setTimeout(() => { h.style.opacity = '0'; }, 170);
 }
+function showDeathFx() {
+  const el = $('deathFx');
+  if (!el) return;
+  el.classList.remove('show');
+  // reflow para reiniciar animação
+  void el.offsetWidth;
+  el.classList.add('show');
+  try { AU.churchBell(); } catch (e) { }
+}
+function hideDeathFx() { const el = $('deathFx'); if (el) el.classList.remove('show'); }
 function damagePlayer(amount) {
   if (!playing || invuln > 0) return;
   if (paused && mode !== 'mp') return;
@@ -176,18 +196,21 @@ function killBot(bot, part) {
   if (bots.every(b => !b.alive)) waveCleared();
 }
 function soloDeath() {
-  playing = false; paused = true; firing = false;
+  playing = false; paused = true; firing = false; aiming = false; aimT = 0;
   playerHP = 0;
   $('lowhp').classList.remove('on');
   updateHud();
+  showDeathFx();
   if (document.exitPointerLock) document.exitPointerLock();
   let best = 0;
   try { best = parseInt(localStorage.getItem('cs23_best') || '0', 10) || 0; } catch (e) { }
   let record = false;
   if (score > best) { best = score; record = true; try { localStorage.setItem('cs23_best', String(score)); } catch (e) { } }
-  showEnd('VOCÊ FOI ELIMINADO', 'ROUND ' + roundNo + (record ? ' · NOVO RECORDE!' : ''), score,
-    'Abates: ' + kills + ' · Headshots: ' + headshots + '<br>Precisão: ' + (shotsFired ? Math.round(shotsHit / shotsFired * 100) : 0) + '% · Recorde: ' + best,
-    true);
+  setTimeout(() => {
+    showEnd('VOCÊ FOI ELIMINADO', 'ROUND ' + roundNo + (record ? ' · NOVO RECORDE!' : ''), score,
+      'Abates: ' + kills + ' · Headshots: ' + headshots + '<br>Precisão: ' + (shotsFired ? Math.round(shotsHit / shotsFired * 100) : 0) + '% · Recorde: ' + best,
+      true);
+  }, 2200);
 }
 function showEnd(title, sub, big, stats, retry) {
   $('menu').classList.add('hidden');
@@ -201,7 +224,10 @@ function showEnd(title, sub, big, stats, retry) {
 
 /* ---------------- rodadas ---------------- */
 function resetBot(b, index) {
-  const sp = MAP_SPAWNS[index] || MAP_PLAYER_START;
+  const botTeam = (typeof playerTeam!=='undefined' && playerTeam==='terror') ? 'police' : 'terror';
+  const arr = botTeam==='terror' ? SPAWN_TERROR : SPAWN_POLICE;
+  const pick = index===1 ? 0 : Math.floor(arr.length/2);
+  const sp = arr[pick % arr.length] || MAP_PLAYER_START;
   b.hp = 100 + Math.min(30, (roundNo - 1) * 5);
   b.maxHp = b.hp;
   b.diff = 1 + (roundNo - 1) * 0.1;
@@ -216,11 +242,11 @@ function resetBot(b, index) {
   b.root.position.set(sp[0], sp[1], sp[2]);
   b.root.rotation.set(0, rnd(0, Math.PI * 2), 0);
   b.root.visible = true;
-  b.legs[0].rotation.x = 0; b.legs[1].rotation.x = 0;
+  if (b.legs.length >= 2) { b.legs[0].rotation.x = 0; b.legs[1].rotation.x = 0; }
   addBotHit(b);
 }
 function spawnWave() {
-  const count = Math.min(MAX_BOTS, 6 + (roundNo - 1) * 2);
+  const count = 2;
   for (const b of bots) {
     if (b.index <= count) resetBot(b, b.index);
     else { b.alive = false; b.root.visible = false; removeBotHit(b); }
@@ -265,6 +291,7 @@ function startSolo() {
   resetWeapons();
   spawnWave();
   setPickupsVisible(true);
+  if (typeof hideDeathFx==='function') hideDeathFx();
   $('lobby').classList.add('hidden');
   $('menu').classList.add('hidden');
   $('end').classList.remove('show');
@@ -273,7 +300,7 @@ function startSolo() {
   $('ping').textContent = '';
   $('killfeed').innerHTML = '';
   updateHud();
-  showBanner('ROUND 1', Math.min(MAX_BOTS, 6) + ' INIMIGOS', 1500);
+  showBanner('ROUND 1', '2 INIMIGOS', 1500);
   if (!IS_TOUCH) canvas.requestPointerLock();
   lastShot = -1;
   prev = performance.now() / 1000;
@@ -309,10 +336,12 @@ function makePickup(type, x, y, z) {
   return p;
 }
 (function initPickups() {
-  makePickup('ammo', MAP_SPAWNS[8][0], MAP_SPAWNS[8][1], MAP_SPAWNS[8][2]);
-  makePickup('med', MAP_SPAWNS[10][0], MAP_SPAWNS[10][1], MAP_SPAWNS[10][2]);
-  makePickup('ammo', MAP_SPAWNS[12][0], MAP_SPAWNS[12][1], MAP_SPAWNS[12][2]);
-  makePickup('med', MAP_SPAWNS[13][0], MAP_SPAWNS[13][1], MAP_SPAWNS[13][2]);
+  const pts = (typeof MAP_SPAWNS !== 'undefined' && MAP_SPAWNS.length) ? MAP_SPAWNS : [MAP_PLAYER_START];
+  const pick = i => pts[i % pts.length];
+  makePickup('ammo', pick(0)[0], pick(0)[1], pick(0)[2]);
+  makePickup('med',  pick(1)[0], pick(1)[1], pick(1)[2]);
+  makePickup('ammo', pick(2)[0], pick(2)[1], pick(2)[2]);
+  makePickup('med',  pick(3)[0], pick(3)[1], pick(3)[2]);
 })();
 function updatePickups(dt) {
   for (const p of pickups) {

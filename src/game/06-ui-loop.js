@@ -6,6 +6,7 @@ function pauseGame(title) {
   if (!playing) return;
   paused = true;
   firing = false;
+  aiming = false; try{$('aimBtn').classList.remove('on')}catch(e){}
   semiLatch = false;
   joy.id = -1; joy.dx = joy.dy = 0;
   $('joyBase').style.display = 'none';
@@ -27,6 +28,23 @@ function resumeGame() {
 }
 
 /* ---------------- botões do menu / lobby ---------------- */
+function setTeamUI() {
+  const p = $('bTeamPolice'), t = $('bTeamTerror');
+  if (p) { p.style.borderColor = playerTeam==='police' ? '#7CFC00' : '#555'; p.style.background = playerTeam==='police' ? '#1f3b24' : '#222'; }
+  if (t) { t.style.borderColor = playerTeam==='terror' ? '#7CFC00' : '#555'; t.style.background = playerTeam==='terror' ? '#3b241f' : '#222'; }
+}
+function setMapUI() {
+  const a = $('bMapAssault'), t = $('bMapTalca');
+  const id = (typeof getCurrentMapId === 'function') ? getCurrentMapId() : 'cs_assault23';
+  if (a) { a.style.borderColor = id==='cs_assault23' ? '#7CFC00' : '#555'; a.style.background = id==='cs_assault23' ? '#1f3b24' : '#222'; }
+  if (t) { t.style.borderColor = id==='de_talca' ? '#7CFC00' : '#555'; t.style.background = id==='de_talca' ? '#1f3b24' : '#222'; }
+}
+$('bTeamPolice').addEventListener('click', () => { playerTeam='police'; setTeamUI(); });
+$('bTeamTerror').addEventListener('click', () => { playerTeam='terror'; setTeamUI(); });
+$('bMapAssault').addEventListener('click', () => { if (playing) return; if (typeof setCurrentMap==='function') setCurrentMap('cs_assault23'); setMapUI(); });
+$('bMapTalca').addEventListener('click', () => { if (playing) return; if (typeof setCurrentMap==='function') setCurrentMap('de_talca'); setMapUI(); });
+setTeamUI();
+setMapUI();
 $('bSolo').addEventListener('click', () => { setLobbyStatus(''); startSolo(); });
 $('bOnline').addEventListener('click', () => {
   showOnlinePanel();
@@ -127,23 +145,30 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('mousemove', e => {
   if (!document.pointerLockElement || !playing || paused) return;
-  P.yaw -= e.movementX * 0.0022;
-  P.pitch = clamp(P.pitch - e.movementY * 0.0022, -1.5, 1.5);
+  const sens = 0.0022 * (1 - aimT * 0.45);
+  P.yaw -= e.movementX * sens;
+  P.pitch = clamp(P.pitch - e.movementY * sens, -1.5, 1.5);
 });
 addEventListener('mousedown', e => {
+  if (e.button === 2) {
+    if (document.pointerLockElement && playing && !paused) aiming = !aiming;
+    return;
+  }
   if (e.button !== 0) return;
   if (!document.pointerLockElement || !playing || paused) return;
   if (mode === 'mp' && !mpAlive) return;
   firing = true; semiLatch = true;
 });
-addEventListener('mouseup', e => { if (e.button === 0) firing = false; });
+addEventListener('mouseup', e => {
+  if (e.button === 0) firing = false;
+});
 addEventListener('wheel', e => {
   if (!playing || paused) return;
   e.preventDefault();
   toggleWeapon();
 }, { passive: false });
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('blur', () => { firing = false; for (const k in keys) keys[k] = false; });
+addEventListener('blur', () => { firing = false; aiming = false; for (const k in keys) keys[k] = false; });
 
 /* ---------------- toque ---------------- */
 const joyBase = $('joyBase'), joyKnob = $('joyKnob');
@@ -177,7 +202,35 @@ function bindHold(id, down, up) {
   el.addEventListener('touchend', stop, { passive: false });
   el.addEventListener('touchcancel', stop, { passive: false });
 }
-bindHold('fire', () => { firing = true; semiLatch = true; }, () => { firing = false; });
+// disparo + arrastar mira (estilo CoD Mobile)
+const fireTouch = { id: -1, x: 0, y: 0 };
+(function bindFireDrag(){
+  const el = $('fire');
+  if (!el) return;
+  el.addEventListener('touchstart', e => {
+    e.preventDefault(); e.stopPropagation();
+    if (!playing || paused) return;
+    const t = e.changedTouches[0];
+    fireTouch.id = t.identifier; fireTouch.x = t.clientX; fireTouch.y = t.clientY;
+    firing = true; semiLatch = true;
+  }, { passive: false });
+  el.addEventListener('touchmove', e => {
+    e.preventDefault(); e.stopPropagation();
+    if (!playing || paused) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier !== fireTouch.id) continue;
+      const dx = t.clientX - fireTouch.x, dy = t.clientY - fireTouch.y;
+      fireTouch.x = t.clientX; fireTouch.y = t.clientY;
+      const sens = 0.0032 * (1 - aimT * 0.35);
+      P.yaw -= dx * sens;
+      P.pitch = clamp(P.pitch - dy * sens, -1.5, 1.5);
+    }
+  }, { passive: false });
+  const stop = e => { e.preventDefault(); e.stopPropagation(); firing = false; fireTouch.id = -1; };
+  el.addEventListener('touchend', stop, { passive: false });
+  el.addEventListener('touchcancel', stop, { passive: false });
+})();
+bindTap('aimBtn', () => { aiming = !aiming; $('aimBtn').classList.toggle('on', aiming); });
 bindTap('reload', () => reload());
 bindTap('nadeBtn', () => throwGrenade());
 bindTap('swapBtn', () => toggleWeapon());

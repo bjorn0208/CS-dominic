@@ -219,6 +219,15 @@ const AU = (() => {
     if (head) tone(2350, 0.06, 0.08, 'sine');
   }
   function kill() { tone(520, 0.09, 0.13, 'square'); tone(780, 0.09, 0.1, 'sine', 0, 0.06); }
+  function churchBell() {
+    init();
+    const freqs = [220, 277.18, 329.63, 440, 554.37];
+    for (let i = 0; i < freqs.length; i++) {
+      tone(freqs[i], 1.8, 0.06 / (1 + i * 0.25), 'sine', 0, i * 0.02, freqs[i] * 0.997);
+    }
+    tone(110, 2.2, 0.08, 'sine', 0, 0, 108);
+    burst(0.08, 0.04, 1200, 0, 0, 'bandpass');
+  }
   function hurt() { burst(0.13, 0.22, 480, 0); tone(95, 0.14, 0.2, 'sine', 0, 0, 60); }
   function step(run) {
     burst(0.055, run ? 0.13 : 0.09, 300 + Math.random() * 120, rnd(-0.25, 0.25));
@@ -243,7 +252,7 @@ const AU = (() => {
     return muted;
   }
   function isMuted() { return muted; }
-  return { resume, shot, botShot, whiz, reload, empty, hit, kill, hurt, step, explosion, pickup, click, jump, toggleMute, isMuted };
+  return { resume, shot, botShot, whiz, reload, empty, hit, kill, churchBell, hurt, step, explosion, pickup, click, jump, toggleMute, isMuted };
 })();
 
 /* posição/volume/pan de um som no mundo */

@@ -6,7 +6,9 @@ const remoteMeshes = [];
 const remoteRoot = new THREE.Group();
 remoteRoot.rotation.order = 'YXZ';
 let remoteLegs = [];
-(function makeRemoteAvatar() {
+let remoteModel = null, remoteMixer = null, remoteActions = {}, remoteMoving = false;
+
+function buildProceduralRemote() {
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.27), botMats.vest);
   torso.position.y = 0.98; torso.userData.part = 'body'; remoteRoot.add(torso);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), botMats.head);
@@ -24,13 +26,59 @@ let remoteLegs = [];
   const rifle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.11, 0.68), botMats.gun);
   rifle.position.set(0.18, 0.93, -0.36); rifle.userData.part = 'body';
   remoteRoot.add(rifle);
-  remoteRoot.traverse(o => {
+}
+
+function attachSoldierRemote() {
+  if (typeof soldierTpl === 'undefined' || !soldierTpl) return;
+  if (remoteModel) { remoteRoot.remove(remoteModel); remoteModel = null; }
+  remoteMeshes.length = 0;
+  remoteLegs = [];
+  for (let i = remoteRoot.children.length - 1; i >= 0; i--) remoteRoot.remove(remoteRoot.children[i]);
+  const model = THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(soldierTpl) : soldierTpl.clone(true);
+  model.traverse(o => {
     if (o.isMesh) {
-      o.castShadow = true;
-      o.userData.remote = true;
+      o.castShadow = true; o.frustumCulled = false;
+      o.userData.remote = true; o.userData.isSkinnedRemote = true;
       remoteMeshes.push(o);
     }
   });
+  const wrap = new THREE.Group();
+  wrap.rotation.y = 0;
+  wrap.add(model);
+  remoteModel = wrap;
+  remoteRoot.add(wrap);
+  try {
+    let hand = null;
+    model.traverse(o => { if (o.isBone && /RightHand$/.test(o.name)) hand = o; });
+    if (hand) {
+      const gunG = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.7, metalness: 0.2 });
+      const wood = new THREE.MeshStandardMaterial({ color: 0x6b3f1f, roughness: 0.85, metalness: 0.05 });
+      const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.06,0.08,0.55), mat); b1.position.set(0,0,0.2); gunG.add(b1);
+      const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.05,0.12,0.18), wood); b2.position.set(0,-0.08,-0.12); gunG.add(b2);
+      const b3 = new THREE.Mesh(new THREE.BoxGeometry(0.04,0.09,0.12), mat); b3.position.set(0,-0.07,0.02); gunG.add(b3);
+      const b4 = new THREE.Mesh(new THREE.BoxGeometry(0.03,0.03,0.22), mat); b4.position.set(0,0.03,0.52); gunG.add(b4);
+      const b5 = new THREE.Mesh(new THREE.BoxGeometry(0.035,0.14,0.05), wood); b5.position.set(0,-0.08,0.18); b5.rotation.x=0.25; gunG.add(b5);
+      gunG.scale.setScalar(100);
+      gunG.position.set(2, 8, 2);
+      gunG.rotation.set(-Math.PI/2, Math.PI/2, 0);
+      hand.add(gunG);
+    }
+  } catch(e){}
+  remoteMixer = new THREE.AnimationMixer(model);
+  remoteActions = {};
+  for (const clip of (typeof soldierAnims !== 'undefined' ? soldierAnims : []) || []) {
+    const a = remoteMixer.clipAction(clip);
+    if (clip.name === 'Idle') { a.setLoop(THREE.LoopRepeat); a.play(); remoteActions.idle = a; }
+    if (clip.name === 'Walk') { a.setLoop(THREE.LoopRepeat); a.enabled = true; a.setEffectiveWeight(0); a.play(); remoteActions.walk = a; }
+    if (clip.name === 'Run') { a.setLoop(THREE.LoopRepeat); a.enabled = true; a.setEffectiveWeight(0); a.play(); remoteActions.run = a; }
+  }
+}
+
+(function makeRemoteAvatar() {
+  if (typeof soldierTpl !== 'undefined' && soldierTpl) attachSoldierRemote();
+  else buildProceduralRemote();
+  remoteRoot.traverse(o => { if (o.isMesh) { o.userData.remote = true; if (!remoteMeshes.includes(o)) remoteMeshes.push(o); } });
   remoteRoot.visible = false;
   scene.add(remoteRoot);
 })();
@@ -278,12 +326,14 @@ function resetMpMatch() {
   updateHud();
 }
 function mpRespawn(initial) {
-  let s = MAP_PLAYER_START;
+  const team = (mySlot === 1) ? 'terror' : 'police';
+  const teamSpawns = team === 'terror' ? SPAWN_TERROR : SPAWN_POLICE;
+  let s = teamSpawns[0] || MAP_PLAYER_START;
   if (initial) {
-    s = MAP_SPAWNS[mySlot === 0 ? 0 : 13] || MAP_PLAYER_START;
+    s = teamSpawns[Math.floor(Math.random()*teamSpawns.length)] || s;
   } else {
     let bd = -1;
-    for (const sp of MAP_SPAWNS) {
+    for (const sp of teamSpawns) {
       const d = remoteSeen ? dist2(sp[0], sp[2], remoteTarget.x, remoteTarget.z) : Math.random() * 40;
       if (d > bd) { bd = d; s = sp; }
     }
@@ -296,13 +346,14 @@ function mpRespawn(initial) {
   else P.yaw = Math.atan2(P.x, P.z);
   playerHP = 100; mpAlive = true; mpRespawnT = 0; invuln = 2.5;
   firing = false; semiLatch = false;
-  for (const k of ['m4', 'pistol']) {
+  for (const k of ['m4', 'ak', 'pistol']) {
     const w = WEAPONS[k], st = WS[k];
     st.ammo = w.mag; st.reserve = w.reserveMax; st.reloading = 0;
   }
   grenades = 2;
-  switchWeapon('m4', true);
+  switchWeapon(primaryWeapon(), true);
   $('lowhp').classList.remove('on');
+  if (typeof hideDeathFx === 'function') hideDeathFx();
   showBanner(initial ? 'ONLINE' : 'REAPARECEU', initial ? 'BOA SORTE' : '', initial ? 1300 : 800);
   updateHud();
   netSend(pState());
@@ -310,7 +361,8 @@ function mpRespawn(initial) {
 function mpDie() {
   if (!mpAlive) return;
   mpAlive = false; mpRespawnT = 3; myDeaths++;
-  playerHP = 0; firing = false; semiLatch = false;
+  playerHP = 0; firing = false; semiLatch = false; aiming = false;
+  if (typeof showDeathFx === 'function') showDeathFx();
   netSend({ t: 'dead' });
   netSend({ t: 'score', k: myKills, d: myDeaths });
   netSend(pState());
@@ -403,18 +455,30 @@ function updateMp(dt) {
     remoteRoot.position.lerp(remoteTarget, Math.min(1, dt * 12));
     const moved = before.distanceTo(remoteRoot.position);
     remoteRoot.userData.walk = (remoteRoot.userData.walk || 0) + moved * 7;
-    remoteLegs[0].rotation.x = Math.sin(remoteRoot.userData.walk) * 0.45;
-    remoteLegs[1].rotation.x = -Math.sin(remoteRoot.userData.walk) * 0.45;
+    remoteMoving = moved > 0.001;
+    if (remoteLegs.length >= 2) {
+      remoteLegs[0].rotation.x = Math.sin(remoteRoot.userData.walk) * 0.45;
+      remoteLegs[1].rotation.x = -Math.sin(remoteRoot.userData.walk) * 0.45;
+    }
+    if (remoteMixer) {
+      const run = remoteMoving && moved > 0.03;
+      const walk = remoteMoving && !run;
+      const fade = 1 - Math.exp(-dt * 10);
+      if (remoteActions.idle) remoteActions.idle.setEffectiveWeight(lerp(remoteActions.idle.getEffectiveWeight(), (walk||run)?0:1, fade));
+      if (remoteActions.walk) remoteActions.walk.setEffectiveWeight(lerp(remoteActions.walk.getEffectiveWeight(), walk?1:0, fade));
+      if (remoteActions.run) remoteActions.run.setEffectiveWeight(lerp(remoteActions.run.getEffectiveWeight(), run?1:0, fade));
+      remoteMixer.update(dt);
+    }
     let dy = remoteYaw - remoteRoot.rotation.y;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     remoteRoot.rotation.y += dy * Math.min(1, dt * 12);
-    remoteRoot.rotation.x = remotePitch * 0.25;
+    remoteRoot.rotation.x = 0;
   } else {
     remoteRoot.visible = false;
   }
 }
 function backToLobby(status) {
-  playing = false; paused = true; firing = false; semiLatch = false;
+  playing = false; paused = true; firing = false; aiming = false; aimT = 0; semiLatch = false; try{document.getElementById('aimBtn').classList.remove('on')}catch(e){}
   mpWaitLaunchReset();
   netConnected = false;
   localReady = remoteReady = false;
@@ -424,6 +488,7 @@ function backToLobby(status) {
   mode = 'solo';
   $('menu').classList.add('hidden');
   $('end').classList.remove('show');
+  if (typeof hideDeathFx==='function') hideDeathFx();
   $('bQuit').classList.add('hidden');
   $('netinfo').textContent = '';
   $('ping').textContent = '';

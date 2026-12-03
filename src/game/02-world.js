@@ -23,55 +23,181 @@ function decodeU16(b64) {
 
 const mapTexCache = Object.create(null);
 const MAX_ANISO = Math.min(4, R.capabilities.getMaxAnisotropy());
-for (const c of MAP_CHUNKS) {
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(decodeF32(c.pos), 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(decodeF32(c.uv), 2));
-  geo.computeVertexNormals();
-  let tx = mapTexCache[c.tex];
-  if (!tx) {
-    tx = new THREE.TextureLoader().load(c.tex);
-    tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
-    tx.magFilter = THREE.LinearFilter;
-    tx.minFilter = THREE.LinearMipmapLinearFilter;
-    tx.anisotropy = MAX_ANISO;
-    tx.encoding = THREE.sRGBEncoding;
-    mapTexCache[c.tex] = tx;
+let currentMapId = 'cs_assault23';
+let MAP_SPAWNS = [];
+let SPAWN_POLICE = [[0,0,0]];
+let SPAWN_TERROR = [[0,0,0]];
+let MAP_PLAYER_START = [0,0,0];
+let NAV_COUNT = 0;
+let navAdj = [];
+
+const MAP_DEFS = {
+  cs_assault23: {
+    id: 'cs_assault23',
+    name: 'cs_assault23',
+    get chunks() { return (typeof MAP_CHUNKS !== 'undefined') ? MAP_CHUNKS : []; },
+    police: [[-23.22,0.0,-29.73],[8.45,0.2,-24.06],[-45.52,0.41,-48.77],[-54.19,0.81,-36.71]],
+    terror: [[-42.27,0.0,13.0],[-5.89,0.0,5.89],[-45.88,0.0,-4.7],[-51.55,0.0,35.76]],
+    start: [-23.22,0.0,-29.73],
+    get navN() { return (typeof NAV_NODES !== 'undefined') ? NAV_NODES : new Float32Array(0); },
+    get navE() { return (typeof NAV_EDGES !== 'undefined') ? NAV_EDGES : new Uint16Array(0); },
+    get voice() { return (typeof VOICE_SRC !== 'undefined') ? VOICE_SRC : {}; },
+    dust: { x:[-45,15], y:[1.5,16], z:[-50,30] }
+  },
+  de_talca: {
+    id: 'de_talca',
+    name: 'de_talca',
+    get chunks() { return (window.TALCA_DATA && window.TALCA_DATA.chunks) || []; },
+    get police() { return (window.TALCA_DATA && window.TALCA_DATA.police) || [[0,0.5,0]]; },
+    get terror() { return (window.TALCA_DATA && window.TALCA_DATA.terror) || [[0,0.5,0]]; },
+    get start() { return (window.TALCA_DATA && window.TALCA_DATA.start) || [0,0.5,0]; },
+    get navN() { return (window.TALCA_NAV_N ? decodeF32(window.TALCA_NAV_N) : new Float32Array(0)); },
+    get navE() { return (window.TALCA_NAV_E ? decodeU16(window.TALCA_NAV_E) : new Uint16Array(0)); },
+    get voice() { return {}; },
+    dust: { x:[-30,30], y:[1.5,18], z:[-30,30] }
   }
-  const material = IS_TOUCH
-    ? new THREE.MeshLambertMaterial({ map: tx, side: THREE.DoubleSide, alphaTest: c.alpha ? 0.5 : 0 })
-    : new THREE.MeshStandardMaterial({ map: tx, roughness: 0.9, metalness: 0.03, side: THREE.DoubleSide, alphaTest: c.alpha ? 0.5 : 0 });
-  const m = new THREE.Mesh(geo, material);
-  m.castShadow = !IS_TOUCH;
-  m.receiveShadow = true;
-  m.matrixAutoUpdate = false;
-  m.updateMatrix();
-  mapMesh.add(m);
-  hit.push(m);
+};
+
+let dustPts = null;
+function clearMapGeometry() {
+  for (let i = hit.length - 1; i >= 0; i--) {
+    const m = hit[i];
+    if (m && m.userData && m.userData.isMap) {
+      hit.splice(i, 1);
+    }
+  }
+  while (mapMesh.children.length) {
+    const m = mapMesh.children[0];
+    mapMesh.remove(m);
+    if (m.geometry) m.geometry.dispose();
+    if (m.material) m.material.dispose();
+  }
+  if (dustPts) { scene.remove(dustPts); if (dustPts.geometry) dustPts.geometry.dispose(); if (dustPts.material) dustPts.material.dispose(); dustPts = null; }
 }
 
-/* poeira suspensa */
-(function dust() {
+function buildMapGeometry(chunks, dustDef) {
+  clearMapGeometry();
+  for (const c of chunks) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(decodeF32(c.pos), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(decodeF32(c.uv), 2));
+    geo.computeVertexNormals();
+    let tx = mapTexCache[c.tex];
+    if (!tx) {
+      tx = new THREE.TextureLoader().load(c.tex);
+      tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
+      tx.magFilter = THREE.LinearFilter;
+      tx.minFilter = THREE.LinearMipmapLinearFilter;
+      tx.anisotropy = MAX_ANISO;
+      tx.encoding = THREE.sRGBEncoding;
+      mapTexCache[c.tex] = tx;
+    }
+    const material = IS_TOUCH
+      ? new THREE.MeshLambertMaterial({ map: tx, side: THREE.DoubleSide, alphaTest: c.alpha ? 0.5 : 0 })
+      : new THREE.MeshStandardMaterial({ map: tx, roughness: 0.9, metalness: 0.03, side: THREE.DoubleSide, alphaTest: c.alpha ? 0.5 : 0 });
+    const m = new THREE.Mesh(geo, material);
+    m.castShadow = !IS_TOUCH;
+    m.receiveShadow = true;
+    m.matrixAutoUpdate = false;
+    m.updateMatrix();
+    m.userData.isMap = true;
+    mapMesh.add(m);
+    hit.push(m);
+  }
+  const d = dustDef || {x:[-20,20],y:[1.5,12],z:[-20,20]};
   const n = 90;
   const pos = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
-    pos[i * 3] = rnd(-45, 15);
-    pos[i * 3 + 1] = rnd(1.5, 16);
-    pos[i * 3 + 2] = rnd(-50, 30);
+    pos[i * 3] = rnd(d.x[0], d.x[1]);
+    pos[i * 3 + 1] = rnd(d.y[0], d.y[1]);
+    pos[i * 3 + 2] = rnd(d.z[0], d.z[1]);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const p = new THREE.Points(g, new THREE.PointsMaterial({
+  dustPts = new THREE.Points(g, new THREE.PointsMaterial({
     color: 0xe8eef2, size: 0.045, map: softDot, transparent: true, opacity: 0.18,
     depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true
   }));
-  p.frustumCulled = false;
-  scene.add(p);
-})();
+  dustPts.frustumCulled = false;
+  scene.add(dustPts);
+}
 
-const MAP_SPAWNS = [[4.8768,1.2192,-30.8864],[4.8768,1.2192,-27.6352],[8.128,1.2192,-27.6352],[8.128,1.2192,-30.8864],[11.3792,1.2192,-27.6352],[11.3792,1.2192,-30.8864],[1.6256,1.2192,-27.6352],[1.6256,1.2192,-30.8864],[1.6256,1.2192,-24.384],[4.8768,1.2192,-24.384],[1.6256,1.2192,-21.1328],[4.8768,1.2192,-21.1328],[1.6256,1.6256,-17.8816],[4.8768,1.6256,-17.8816]];
-const MAP_PLAYER_START = MAP_SPAWNS[0];
-const DM_SPAWNS = [[-56.896,4.1656,-21.9456],[-59.3344,4.1656,-19.5072],[-60.96,4.1656,-21.9456],[-63.3984,4.1656,-25.1968],[-66.6496,4.1656,-21.1328],[-69.088,4.1656,-21.1328],[-53.6448,1.7272,-30.8864],[-50.3936,1.7272,-30.8864],[-63.3984,8.2296,-17.8816],[-63.3984,8.2296,-21.1328],[-37.7952,8.2296,-32.512],[-37.7952,8.2296,-29.2608],[-63.3984,8.2296,-27.6352],[-63.3984,8.2296,-24.384],[-37.7952,8.2296,-20.32],[-37.7952,8.2296,-17.0688]];
+function rebuildNav(nodes, edges) {
+  // copia para permitir ajuste de Y
+  const n = nodes instanceof Float32Array ? new Float32Array(nodes) : Float32Array.from(nodes);
+  NAV_NODES = n;
+  NAV_EDGES = edges;
+  NAV_COUNT = NAV_NODES.length / 3;
+  // ajusta Y dos nós ao chão do mapa atual (importante para mapas convertidos)
+  for (let i = 0; i < NAV_COUNT; i++) {
+    const x = NAV_NODES[3 * i], z = NAV_NODES[3 * i + 2];
+    const gy = groundAt(x, z, 30);
+    if (gy !== null && isFinite(gy)) NAV_NODES[3 * i + 1] = gy;
+  }
+  navAdj = Array.from({ length: NAV_COUNT }, () => []);
+  for (let i = 0; i < NAV_EDGES.length; i += 2) {
+    const a = NAV_EDGES[i], b = NAV_EDGES[i + 1];
+    if (a >= NAV_COUNT || b >= NAV_COUNT) continue;
+    const d = Math.hypot(NAV_NODES[3 * a] - NAV_NODES[3 * b], NAV_NODES[3 * a + 1] - NAV_NODES[3 * b + 1], NAV_NODES[3 * a + 2] - NAV_NODES[3 * b + 2]);
+    navAdj[a].push([b, d]);
+    navAdj[b].push([a, d]);
+  }
+}
+
+function setCurrentMap(id) {
+  const def = MAP_DEFS[id] || MAP_DEFS.cs_assault23;
+  currentMapId = def.id;
+  SPAWN_POLICE = def.police.map(p => p.slice());
+  SPAWN_TERROR = def.terror.map(p => p.slice());
+  MAP_PLAYER_START = def.start.slice();
+  MAP_SPAWNS = SPAWN_POLICE.concat(SPAWN_TERROR);
+  buildMapGeometry(def.chunks, def.dust);
+  // ajusta spawns ao chão real
+  const snapSpawns = arr => arr.forEach(sp => { const gy = groundAt(sp[0], sp[2], 40); if (gy !== null && isFinite(gy)) sp[1] = gy; });
+  snapSpawns(SPAWN_POLICE); snapSpawns(SPAWN_TERROR);
+  const gys = groundAt(MAP_PLAYER_START[0], MAP_PLAYER_START[2], 40);
+  if (gys !== null && isFinite(gys)) MAP_PLAYER_START[1] = gys;
+  rebuildNav(def.navN, def.navE);
+  try { VOICE_SRC = def.voice || {}; } catch(e) { window.VOICE_SRC = def.voice || {}; }
+  try { localStorage.setItem('cs_map', currentMapId); } catch(e) {}
+  // reposiciona bots inativos para novos spawns
+  try {
+    if (typeof bots !== 'undefined' && bots && bots.length) {
+      for (const b of bots) {
+        if (b.alive) continue;
+        const botTeam = (typeof playerTeam!=='undefined' && playerTeam==='terror') ? 'police' : 'terror';
+        const arr = botTeam==='terror' ? SPAWN_TERROR : SPAWN_POLICE;
+        const pick = b.index===1 ? 0 : Math.floor(arr.length/2);
+        const sp = arr[pick % arr.length] || MAP_PLAYER_START;
+        b.root.position.set(sp[0], sp[1], sp[2]);
+        b.baseY = sp[1];
+      }
+    }
+  } catch(e) {}
+  // reposiciona pickups
+  try {
+    if (typeof pickups !== 'undefined' && pickups && pickups.length) {
+      const pts = (MAP_SPAWNS && MAP_SPAWNS.length) ? MAP_SPAWNS : [MAP_PLAYER_START];
+      const pick = i => pts[i % pts.length];
+      for (let i = 0; i < pickups.length; i++) {
+        const sp = pick(i);
+        pickups[i].group.position.set(sp[0], sp[1] + 0.32, sp[2]);
+        pickups[i].baseY = sp[1] + 0.32;
+        pickups[i].active = true; pickups[i].respawn = 0; pickups[i].group.visible = true;
+      }
+    }
+  } catch(e) {}
+}
+
+function getCurrentMapId() { return currentMapId; }
+
+// inicializa com mapa salvo ou cs_assault23
+(function initMap() {
+  let id = 'cs_assault23';
+  try { id = localStorage.getItem('cs_map') || id; } catch(e) {}
+  if (!MAP_DEFS[id]) id = 'cs_assault23';
+  setCurrentMap(id);
+})();
 
 function mapBlocked(x, z, dx, dz, dist, y) {
   const len = Math.hypot(dx, dz);
@@ -89,14 +215,6 @@ function groundAt(x, z, fromY) {
 }
 
 /* ---------------- navegação ---------------- */
-const NAV_COUNT = NAV_NODES.length / 3;
-const navAdj = Array.from({ length: NAV_COUNT }, () => []);
-for (let i = 0; i < NAV_EDGES.length; i += 2) {
-  const a = NAV_EDGES[i], b = NAV_EDGES[i + 1];
-  const d = Math.hypot(NAV_NODES[3 * a] - NAV_NODES[3 * b], NAV_NODES[3 * a + 1] - NAV_NODES[3 * b + 1], NAV_NODES[3 * a + 2] - NAV_NODES[3 * b + 2]);
-  navAdj[a].push([b, d]);
-  navAdj[b].push([a, d]);
-}
 function navNearest(x, y, z) {
   let best = -1, bd = 1e9;
   for (let i = 0; i < NAV_COUNT; i++) {
@@ -148,6 +266,8 @@ function playBotVoice(b, name) {
   playVoice(name, clamp(1 - sp.d / 48, 0, 1) * 0.85);
 }
 
+let playerTeam = 'police';
+
 /* ---------------- bots ---------------- */
 const bots = [];
 const MAX_BOTS = 13;
@@ -162,51 +282,127 @@ const botFlashMat = new THREE.SpriteMaterial({
   blending: THREE.AdditiveBlending, depthWrite: false
 });
 
+let soldierTpl = null, soldierAnims = null;
+
+function attachSoldier(bot) {
+  if (!soldierTpl) return;
+  if (bot.model) {
+    bot.root.remove(bot.model);
+    bot.model.traverse(o => { if (o.isMesh) { const i = bot.meshes.indexOf(o); if (i >= 0) bot.meshes.splice(i, 1); } });
+  }
+  // remove procedural placeholder meshes (keep flash)
+  for (let i = bot.root.children.length - 1; i >= 0; i--) {
+    const c = bot.root.children[i];
+    if (c !== bot.flash && c.isMesh) { bot.root.remove(c); const j = bot.meshes.indexOf(c); if (j >= 0) bot.meshes.splice(j, 1); }
+  }
+  bot.legs = [];
+
+  const model = THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(soldierTpl) : soldierTpl.clone(true);
+  model.traverse(o => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.frustumCulled = false;
+      o.userData.botRef = bot;
+      o.userData.isSkinnedBot = true;
+      bot.meshes.push(o);
+      if (!hit.includes(o)) hit.push(o);
+    }
+  });
+  // Preserva escala/rotação internas do GLB (0.01 e -90°X) e só ajusta yaw.
+  const wrap = new THREE.Group();
+  wrap.rotation.y = 0;
+  wrap.add(model);
+  bot.model = wrap;
+  bot.root.add(wrap);
+
+  // arma na mão
+  try {
+    let hand = null;
+    model.traverse(o => { if (o.isBone && /RightHand$/.test(o.name)) hand = o; });
+    if (hand) {
+      const gunG = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.7, metalness: 0.2 });
+      const wood = new THREE.MeshStandardMaterial({ color: 0x6b3f1f, roughness: 0.85, metalness: 0.05 });
+      const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.06,0.08,0.55), mat); b1.position.set(0,0,0.2); gunG.add(b1);
+      const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.05,0.12,0.18), wood); b2.position.set(0,-0.08,-0.12); gunG.add(b2);
+      const b3 = new THREE.Mesh(new THREE.BoxGeometry(0.04,0.09,0.12), mat); b3.position.set(0,-0.07,0.02); gunG.add(b3);
+      const b4 = new THREE.Mesh(new THREE.BoxGeometry(0.03,0.03,0.22), mat); b4.position.set(0,0.03,0.52); gunG.add(b4);
+      const b5 = new THREE.Mesh(new THREE.BoxGeometry(0.035,0.14,0.05), wood); b5.position.set(0,-0.08,0.18); b5.rotation.x=0.25; gunG.add(b5);
+      gunG.scale.setScalar(100); // bone space compensates model 0.01
+      gunG.position.set(2, 8, 2);
+      gunG.rotation.set(-Math.PI/2, Math.PI/2, 0);
+      hand.add(gunG);
+      bot.handGun = gunG;
+    }
+  } catch(e){}
+
+  bot.mixer = new THREE.AnimationMixer(model);
+  bot.actions = {};
+  for (const clip of (soldierAnims || [])) {
+    const a = bot.mixer.clipAction(clip);
+    if (clip.name === 'Idle') { a.setLoop(THREE.LoopRepeat); a.play(); bot.actions.idle = a; }
+    if (clip.name === 'Walk') { a.setLoop(THREE.LoopRepeat); a.enabled = true; a.setEffectiveWeight(0); a.play(); bot.actions.walk = a; }
+    if (clip.name === 'Run') { a.setLoop(THREE.LoopRepeat); a.enabled = true; a.setEffectiveWeight(0); a.play(); bot.actions.run = a; }
+  }
+}
+
+function loadSoldierModel() {
+  if (typeof SOLDIER_GLB === 'undefined' || typeof THREE.GLTFLoader === 'undefined') return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(SOLDIER_GLB, gltf => {
+    soldierTpl = gltf.scene;
+    soldierAnims = gltf.animations || [];
+    soldierTpl.traverse(o => {
+      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    });
+    for (const b of bots) attachSoldier(b);
+    if (typeof attachSoldierRemote === 'function') attachSoldierRemote();
+  }, undefined, err => { console.error('Falha ao carregar soldado GLB', err); });
+}
+loadSoldierModel();
+
 function makeBot(index) {
   const root = new THREE.Group();
   root.rotation.order = 'YXZ';
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.27), botMats.vest);
-  torso.position.y = 0.98; torso.userData.part = 'body'; root.add(torso);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), botMats.head);
-  head.position.y = 1.42; head.userData.part = 'head'; root.add(head);
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.185, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), botMats.body);
-  helmet.position.y = 1.49; helmet.userData.part = 'head'; root.add(helmet);
-  const legs = [];
-  for (const side of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.55, 0.2), botMats.body);
-    leg.position.set(side * 0.13, 0.39, 0); leg.userData.part = 'leg';
-    root.add(leg); legs.push(leg);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.5, 0.15), botMats.body);
-    arm.position.set(side * 0.31, 1.0, 0.03); arm.rotation.z = side * 0.18;
-    arm.userData.part = 'body'; root.add(arm);
-  }
-  const rifle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.11, 0.68), botMats.gun);
-  rifle.position.set(0.18, 0.93, -0.36); rifle.userData.part = 'body';
-  root.add(rifle);
-
   const flash = new THREE.Sprite(botFlashMat);
-  flash.position.set(0.18, 0.95, -0.73);
+  flash.position.set(0.15, 1.2, -0.65);
   flash.scale.set(0.13, 0.13, 1);
   flash.visible = false;
   root.add(flash);
 
-  const spawn = MAP_SPAWNS[index] || MAP_PLAYER_START;
+  const botTeam = (typeof playerTeam!=='undefined' && playerTeam==='terror') ? 'police' : 'terror';
+  const arr = botTeam==='terror' ? SPAWN_TERROR : SPAWN_POLICE;
+  const pick = index===1 ? 0 : Math.floor(arr.length/2);
+  const spawn = arr[pick % arr.length] || MAP_PLAYER_START;
   root.position.set(spawn[0], spawn[1], spawn[2]);
   root.visible = false;
   scene.add(root);
 
   const bot = {
-    root, legs, rifle, flash, hp: 100, maxHp: 100, alive: false, index,
+    root, legs: [], rifle: null, flash, hp: 100, maxHp: 100, alive: false, index,
     state: 'patrol', path: null, pi: 0, lastSeen: null, replanT: 0, alertT: 0, aimT: 0,
     shootT: rnd(1, 2), burst: 0, burstT: 0, flinch: 0, walkT: 0, voiceT: 0,
     deadT: 0, baseY: spawn[1], flashT: 0, losT: rnd(0, 0.12), sees: false,
-    strafeDir: 1, strafeT: 0, diff: 1, meshes: []
+    strafeDir: 1, strafeT: 0, diff: 1, meshes: [],
+    model: null, mixer: null, actions: {}, walkAmt: 0
   };
+  if (soldierTpl) attachSoldier(bot);
+  else {
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.27), botMats.vest);
+    torso.position.y = 0.98; torso.userData.part = 'body'; bot.root.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), botMats.head);
+    head.position.y = 1.42; head.userData.part = 'head'; bot.root.add(head);
+    for (const side of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.55, 0.2), botMats.body);
+      leg.position.set(side * 0.13, 0.39, 0); leg.userData.part = 'leg';
+      bot.root.add(leg); bot.legs.push(leg);
+    }
+  }
   root.traverse(o => {
     if (o.isMesh) {
       o.castShadow = true;
-      o.userData.botRef = bot;
-      bot.meshes.push(o);
+      if (!o.userData.botRef) o.userData.botRef = bot;
+      if (!bot.meshes.includes(o)) bot.meshes.push(o);
     }
   });
   bots.push(bot);
@@ -256,8 +452,12 @@ function botWalk(b, tx, tz, speed, dt) {
     bp.x += vx * step; bp.z += vz * step;
   }
   b.root.rotation.y = Math.atan2(-vx, -vz);
-  b.legs[0].rotation.x = Math.sin(b.walkT) * 0.45;
-  b.legs[1].rotation.x = -Math.sin(b.walkT) * 0.45;
+  b.moving = true;
+  b.moveSpeed = speed;
+  if (b.legs.length >= 2) {
+    b.legs[0].rotation.x = Math.sin(b.walkT) * 0.45;
+    b.legs[1].rotation.x = -Math.sin(b.walkT) * 0.45;
+  }
   return false;
 }
 function botFollow(b, dt, speed) {
@@ -321,6 +521,8 @@ function updateBots(dt) {
   for (const b of bots) {
     if (!b.alive) continue;
     const bp = b.root.position;
+    b.moving = false;
+    b.moveSpeed = 0;
     b.shootT -= dt;
     b.walkT += dt * 7;
     b.alertT = Math.max(0, b.alertT - dt);
@@ -367,6 +569,7 @@ function updateBots(dt) {
         const step = 1.5 * dt * b.strafeDir;
         if (!mapBlocked(bp.x, bp.z, rx * step, rz * step, 0.45, bp.y + 0.55)) {
           bp.x += rx * step; bp.z += rz * step;
+          b.moving = true; b.moveSpeed = 1.5;
         }
       }
       if (dist < 28 && b.aimT > 0.45) {
@@ -397,6 +600,19 @@ function updateBots(dt) {
       b.root.rotation.z = Math.sin(b.flinch * 42) * 0.05;
     } else {
       b.root.rotation.z = 0;
+    }
+
+    if (b.mixer) {
+      const run = b.moving && b.moveSpeed > 2.2;
+      const walk = b.moving && !run;
+      const idleW = (walk || run) ? 0 : 1;
+      const walkW = walk ? 1 : 0;
+      const runW = run ? 1 : 0;
+      const fade = 1 - Math.exp(-dt * 10);
+      if (b.actions.idle) b.actions.idle.setEffectiveWeight(lerp(b.actions.idle.getEffectiveWeight(), idleW, fade));
+      if (b.actions.walk) b.actions.walk.setEffectiveWeight(lerp(b.actions.walk.getEffectiveWeight(), walkW, fade));
+      if (b.actions.run) b.actions.run.setEffectiveWeight(lerp(b.actions.run.getEffectiveWeight(), runW, fade));
+      b.mixer.update(dt);
     }
   }
 }
