@@ -1,0 +1,21 @@
+{
+  "name": "cs-assault-23",
+  "version": "2.0.0",
+  "description": "CS - Assault 23 (Dominic Edition): FPS single-file com bots, rodadas, granadas e multiplayer online por salas.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && node server/server.mjs",
+    "dev": "node build.mjs && node server/server.mjs",
+    "share": "bash scripts/share.sh",
+    "test": "node test/rooms.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

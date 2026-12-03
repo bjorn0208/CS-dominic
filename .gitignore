@@ -1,0 +1,12 @@
+# node
+node_modules/
+npm-debug.log*
+
+# ferramentas locais / logs
+.tools/
+*.log
+*.pid
+
+# sistema
+.DS_Store
+Thumbs.db
