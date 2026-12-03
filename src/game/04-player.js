@@ -31,7 +31,8 @@ let touchCrouch = false;
 function pickSpawn(team, slot) {
   const arr = team === 'terror' ? SPAWN_TERROR : SPAWN_POLICE;
   const i = Math.abs((slot || 0)) % arr.length;
-  return arr[i] || MAP_PLAYER_START;
+  const sp = arr[i] || MAP_PLAYER_START;
+  return (typeof safeSpawnPoint==='function') ? safeSpawnPoint(sp) : sp;
 }
 function spawnPlayer(team, slot) {
   const sp = pickSpawn(team || (mode === 'mp' ? (mySlot === 1 ? 'terror' : 'police') : playerTeam), slot || 0);
@@ -227,7 +228,8 @@ function resetBot(b, index) {
   const botTeam = (typeof playerTeam!=='undefined' && playerTeam==='terror') ? 'police' : 'terror';
   const arr = botTeam==='terror' ? SPAWN_TERROR : SPAWN_POLICE;
   const pick = index===1 ? 0 : Math.floor(arr.length/2);
-  const sp = arr[pick % arr.length] || MAP_PLAYER_START;
+  const sp0 = arr[pick % arr.length] || MAP_PLAYER_START;
+  const sp = (typeof safeSpawnPoint==='function') ? safeSpawnPoint(sp0) : sp0;
   b.hp = 100 + Math.min(30, (roundNo - 1) * 5);
   b.maxHp = b.hp;
   b.diff = 1 + (roundNo - 1) * 0.1;

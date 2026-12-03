@@ -103,7 +103,8 @@ function animate(dt) {
 
 /* ---------------- AK-47 (MDL convertido) ---------------- */
 const akGun = new THREE.Group();
-akGun.position.set(0.20, -0.03, -0.12);
+akGun.position.set(0.18, -0.05, -0.10);
+akGun.rotation.set(0, 0, 0);
 gunRoot.add(akGun);
 akGun.visible = false;
 const akTex = [];

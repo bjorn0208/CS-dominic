@@ -274,6 +274,29 @@ function groundAt(x, z, fromY) {
   const h = gRay.intersectObject(mapMesh, true)[0];
   return h ? fromY - h.distance : null;
 }
+function safeSpawnPoint(sp) {
+  let x=sp[0], y=sp[1], z=sp[2];
+  const gy = groundAt(x, z, 60);
+  if (gy !== null && isFinite(gy)) y = gy;
+  // se dentro de parede, tenta deslocar e depois nav nearest
+  const blocked = () => mapBlocked(x,z,1,0,0.45,y+0.9) && mapBlocked(x,z,-1,0,0.45,y+0.9) && mapBlocked(x,z,0,1,0.45,y+0.9) && mapBlocked(x,z,0,-1,0.45,y+0.9);
+  if (blocked()) {
+    for (const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1],[2,0],[-2,0],[0,2],[0,-2]]) {
+      const nx=x+dx*0.8, nz=z+dz*0.8;
+      const ng = groundAt(nx,nz,60);
+      const ny = (ng!==null&&isFinite(ng))?ng:y;
+      if (!(mapBlocked(nx,nz,1,0,0.45,ny+0.9) && mapBlocked(nx,nz,-1,0,0.45,ny+0.9) && mapBlocked(nx,nz,0,1,0.45,ny+0.9) && mapBlocked(nx,nz,0,-1,0.45,ny+0.9))) {
+        return [nx,ny,nz];
+      }
+    }
+    // fallback: nearest nav node
+    if (typeof navNearest === 'function' && NAV_COUNT>0) {
+      const ni = navNearest(x,y,z);
+      if (ni>=0) return [NAV_NODES[3*ni], NAV_NODES[3*ni+1], NAV_NODES[3*ni+2]];
+    }
+  }
+  return [x,y,z];
+}
 
 /* ---------------- navegação ---------------- */
 function navNearest(x, y, z) {
@@ -434,7 +457,8 @@ function makeBot(index) {
   const botTeam = (typeof playerTeam!=='undefined' && playerTeam==='terror') ? 'police' : 'terror';
   const arr = botTeam==='terror' ? SPAWN_TERROR : SPAWN_POLICE;
   const pick = index===1 ? 0 : Math.floor(arr.length/2);
-  const spawn = arr[pick % arr.length] || MAP_PLAYER_START;
+  const spawn0 = arr[pick % arr.length] || MAP_PLAYER_START;
+  const spawn = (typeof safeSpawnPoint==='function') ? safeSpawnPoint(spawn0) : spawn0;
   root.position.set(spawn[0], spawn[1], spawn[2]);
   root.visible = false;
   scene.add(root);
