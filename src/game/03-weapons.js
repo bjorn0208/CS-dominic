@@ -117,13 +117,16 @@ const akTmp = new Float32Array(6 * AK_NB);
 if (typeof AK_MODEL !== 'undefined') {
   WEAPONS.ak.reloadTime = AK_ANIM.reload.frames.length / AK_ANIM.reload.fps;
   AK_MODEL.parts.forEach(p => {
+    const akTexIdx=(p.tex>=0&&p.tex<AK_MODEL.tex.length)?p.tex:0;
+    const tname=((AK_MODEL.tex[akTexIdx]&&AK_MODEL.tex[akTexIdx].name)||'').toLowerCase();
+    // oculta mãos/luvas bugadas do viewmodel
+    if (tname.includes('glove') || tname.includes('hand') || tname.includes('finger') || tname.includes('sleeve') || tname.includes('view_skin') || tname.includes('view_finger') || tname.includes('view_glove')) return;
     const n=p.bone.length, geo=new THREE.BufferGeometry();
     const attr=new THREE.BufferAttribute(new Float32Array(n*3),3); attr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position',attr);
     geo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(p.uv),2));
     const ix=p.idx.slice(); for(let i=0;i<ix.length;i+=3){const q=ix[i+1];ix[i+1]=ix[i+2];ix[i+2]=q;}
     geo.setIndex(ix);
-    const akTexIdx=(p.tex>=0&&p.tex<AK_MODEL.tex.length)?p.tex:0;
     if(!akTex[akTexIdx]){const tx=new THREE.TextureLoader().load('data:image/png;base64,'+AK_MODEL.tex[akTexIdx].png); tx.magFilter=THREE.NearestFilter; tx.encoding=THREE.sRGBEncoding; akTex[akTexIdx]=tx;}
     const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:akTex[akTexIdx],roughness:.55,metalness:.25}));
     mesh.frustumCulled=false; mesh.castShadow=false; akGun.add(mesh); akSkins.push({p,n,attr,geo});
