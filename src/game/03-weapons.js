@@ -628,9 +628,9 @@ function updateWeaponView(dt) {
     if (weapon === 'ak') akAnimate(dt); else animate(dt);
     const g = weapon === 'ak' ? akGun : gun;
     const hip = weapon === 'ak' ? {
-      x: 0.22 + bob * 0.004,
-      y: -0.03 + Math.abs(bob) * 0.005 - P.crouch * 0.015,
-      z: -0.14 + kick * 0.022 + (equipT > 0 ? -0.1 * equipT : 0)
+      x: 0.24 + bob * 0.004,
+      y: -0.045 + Math.abs(bob) * 0.005 - P.crouch * 0.015,
+      z: -0.11 + kick * 0.022 + (equipT > 0 ? -0.1 * equipT : 0)
     } : {
       x: 0.22 + bob * 0.004,
       y: -0.02 + Math.abs(bob) * 0.005 - P.crouch * 0.015,
@@ -642,7 +642,7 @@ function updateWeaponView(dt) {
     g.position.set(lerp(hip.x, ads.x, aimT), lerp(hip.y, ads.y, aimT), lerp(hip.z, ads.z, aimT));
     g.rotation.z = lerp(bob * 0.006, 0, aimT);
     g.rotation.x = lerp(0, 0, aimT);
-    g.rotation.y = lerp(0, 0, aimT);
+    g.rotation.y = lerp(weapon === 'ak' ? -0.18 : 0, 0, aimT);
   } else {
     uspAnimate(dt);
     const drawK = pistolDraw > 0 ? (pistolDraw / 0.38) : 0;
