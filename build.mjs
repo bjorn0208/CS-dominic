@@ -17,6 +17,7 @@ const parts = {
   MAP: read('src/assets/map.js').replace('const MAP_CHUNKS','var MAP_CHUNKS'),
   NAVVOICE: read('src/assets/navvoice.js'),
   SOLDIER: read('src/assets/soldier.js'),
+  XBOT: read('src/assets/xbot.js'),
   USP: read('src/assets/usp_model.js'),
   AK: read('src/assets/ak_model.js'),
   TALCA: read('src/assets/talca.js'),

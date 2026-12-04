@@ -374,9 +374,13 @@ const botFlashMat = new THREE.SpriteMaterial({
 });
 
 let soldierTpl = null, soldierAnims = null;
+let soldierPoliceTpl = null, soldierPoliceAnims = null;
+let soldierTerrorTpl = null, soldierTerrorAnims = null;
 
 function attachSoldier(bot) {
-  if (!soldierTpl) return;
+  const tpl = (bot.team === 'terror' ? soldierTerrorTpl : soldierPoliceTpl) || soldierTpl;
+  const anims = (bot.team === 'terror' ? soldierTerrorAnims : soldierPoliceAnims) || soldierAnims;
+  if (!tpl) return;
   if (bot.model) {
     bot.root.remove(bot.model);
     bot.model.traverse(o => { if (o.isMesh) { const i = bot.meshes.indexOf(o); if (i >= 0) bot.meshes.splice(i, 1); } });
@@ -388,34 +392,18 @@ function attachSoldier(bot) {
   }
   bot.legs = [];
 
-  const model = THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(soldierTpl) : soldierTpl.clone(true);
+  const model = THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(tpl) : tpl.clone(true);
   model.traverse(o => {
     if (o.isMesh) {
       o.castShadow = true;
       o.frustumCulled = false;
       o.userData.botRef = bot;
       o.userData.isSkinnedBot = true;
-      // diferencia visual: policial = modelo original; terrorista = tintado
-      if (bot.team === 'terror' && o.material) {
-        const m = o.material.clone();
-        if (m.color) {
-          // tom mais escuro/avermelhado para terrorista
-          m.color.multiplyScalar(0.55);
-          m.color.r = Math.min(1, m.color.r * 1.5 + 0.08);
-        }
-        if (m.map) { m.map = m.map; }
-        o.material = m;
-      } else if (bot.team === 'police' && o.material) {
-        // leve ajuste azulado para policial
-        const m = o.material.clone();
-        if (m.color) { m.color.multiplyScalar(0.95); m.color.b = Math.min(1, m.color.b * 1.15 + 0.02); }
-        o.material = m;
-      }
       bot.meshes.push(o);
       if (!hit.includes(o)) hit.push(o);
     }
   });
-  // Preserva escala/rotação internas do GLB (0.01 e -90°X) e só ajusta yaw.
+  // Preserva escala/rotação internas do GLB e só ajusta yaw.
   const wrap = new THREE.Group();
   wrap.rotation.y = 0;
   wrap.add(model);
@@ -445,26 +433,41 @@ function attachSoldier(bot) {
 
   bot.mixer = new THREE.AnimationMixer(model);
   bot.actions = {};
-  for (const clip of (soldierAnims || [])) {
+  for (const clip of (anims || [])) {
     const a = bot.mixer.clipAction(clip);
-    if (clip.name === 'Idle') { a.setLoop(THREE.LoopRepeat); a.play(); bot.actions.idle = a; }
-    if (clip.name === 'Walk') { a.setLoop(THREE.LoopRepeat); a.enabled = true; a.setEffectiveWeight(0); a.play(); bot.actions.walk = a; }
-    if (clip.name === 'Run') { a.setLoop(THREE.LoopRepeat); a.enabled = true; a.setEffectiveWeight(0); a.play(); bot.actions.run = a; }
+    const n = String(clip.name||'').toLowerCase();
+    if (n === 'idle') { a.setLoop(THREE.LoopRepeat); a.play(); bot.actions.idle = a; }
+    if (n === 'walk') { a.setLoop(THREE.LoopRepeat); a.enabled = true; a.setEffectiveWeight(0); a.play(); bot.actions.walk = a; }
+    if (n === 'run')  { a.setLoop(THREE.LoopRepeat); a.enabled = true; a.setEffectiveWeight(0); a.play(); bot.actions.run = a; }
   }
 }
 
 function loadSoldierModel() {
-  if (typeof SOLDIER_GLB === 'undefined' || typeof THREE.GLTFLoader === 'undefined') return;
+  if (typeof THREE.GLTFLoader === 'undefined') return;
   const loader = new THREE.GLTFLoader();
-  loader.load(SOLDIER_GLB, gltf => {
-    soldierTpl = gltf.scene;
-    soldierAnims = gltf.animations || [];
-    soldierTpl.traverse(o => {
-      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
-    });
+  const done = () => {
     for (const b of bots) attachSoldier(b);
     if (typeof attachSoldierRemote === 'function') attachSoldierRemote();
-  }, undefined, err => { console.error('Falha ao carregar soldado GLB', err); });
+  };
+  if (typeof SOLDIER_GLB !== 'undefined') {
+    loader.load(SOLDIER_GLB, gltf => {
+      soldierTpl = gltf.scene;
+      soldierAnims = gltf.animations || [];
+      soldierPoliceTpl = soldierTpl; soldierPoliceAnims = soldierAnims;
+      soldierTpl.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      // carrega modelo terrorista (Xbot) separado
+      if (typeof XBOT_GLB !== 'undefined') {
+        loader.load(XBOT_GLB, g2 => {
+          soldierTerrorTpl = g2.scene;
+          soldierTerrorAnims = g2.animations || [];
+          soldierTerrorTpl.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+          done();
+        }, undefined, err => { console.error('Falha ao carregar Xbot GLB', err); soldierTerrorTpl = soldierPoliceTpl; soldierTerrorAnims = soldierPoliceAnims; done(); });
+      } else {
+        soldierTerrorTpl = soldierPoliceTpl; soldierTerrorAnims = soldierPoliceAnims; done();
+      }
+    }, undefined, err => { console.error('Falha ao carregar soldado GLB', err); });
+  }
 }
 loadSoldierModel();
 
