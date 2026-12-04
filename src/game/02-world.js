@@ -395,6 +395,22 @@ function attachSoldier(bot) {
       o.frustumCulled = false;
       o.userData.botRef = bot;
       o.userData.isSkinnedBot = true;
+      // diferencia visual: policial = modelo original; terrorista = tintado
+      if (bot.team === 'terror' && o.material) {
+        const m = o.material.clone();
+        if (m.color) {
+          // tom mais escuro/avermelhado para terrorista
+          m.color.multiplyScalar(0.55);
+          m.color.r = Math.min(1, m.color.r * 1.5 + 0.08);
+        }
+        if (m.map) { m.map = m.map; }
+        o.material = m;
+      } else if (bot.team === 'police' && o.material) {
+        // leve ajuste azulado para policial
+        const m = o.material.clone();
+        if (m.color) { m.color.multiplyScalar(0.95); m.color.b = Math.min(1, m.color.b * 1.15 + 0.02); }
+        o.material = m;
+      }
       bot.meshes.push(o);
       if (!hit.includes(o)) hit.push(o);
     }
@@ -476,7 +492,7 @@ function makeBot(index) {
     shootT: rnd(1, 2), burst: 0, burstT: 0, flinch: 0, walkT: 0, voiceT: 0,
     deadT: 0, baseY: spawn[1], flashT: 0, losT: rnd(0, 0.12), sees: false,
     strafeDir: 1, strafeT: 0, diff: 1, meshes: [],
-    model: null, mixer: null, actions: {}, walkAmt: 0
+    model: null, mixer: null, actions: {}, walkAmt: 0, team: botTeam
   };
   if (soldierTpl) attachSoldier(bot);
   else {

@@ -230,6 +230,7 @@ function resetBot(b, index) {
   const pick = index===1 ? 0 : Math.floor(arr.length/2);
   const sp0 = arr[pick % arr.length] || MAP_PLAYER_START;
   const sp = (typeof safeSpawnPoint==='function') ? safeSpawnPoint(sp0) : sp0;
+  if (b.team !== botTeam) { b.team = botTeam; if (typeof attachSoldier==='function' && soldierTpl) attachSoldier(b); }
   b.hp = 100 + Math.min(30, (roundNo - 1) * 5);
   b.maxHp = b.hp;
   b.diff = 1 + (roundNo - 1) * 0.1;
